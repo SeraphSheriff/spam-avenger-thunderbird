@@ -167,6 +167,20 @@
   font-weight: 700;
   margin: 0 0 2px;
 }
+/* RC09: the Blocked lanes group is an accordion —
+   the heading rides inside a quiet disclosure toggle
+   (muted text, no fill; it is not a lane, so no lane
+   color), and the notes wait in the body below it,
+   collapsed until clicked. */
+#spam-avenger-panel .sf-blocked-toggle {
+  display: flex; align-items: center; gap: 6px;
+  background: none; border: none; padding: 0;
+  cursor: pointer; text-align: left;
+}
+#spam-avenger-panel .sf-blocked-toggle .sf-blocked-heading {
+  margin: 0;
+}
+#spam-avenger-panel .sf-blocked-body { margin-top: 2px; }
 #spam-avenger-panel .sf-flags ul { margin: 4px 0 4px 18px; padding: 0; }
 #spam-avenger-panel .sf-flags li { margin: 3px 0; }
 #spam-avenger-panel .sf-complaint textarea {
@@ -278,6 +292,27 @@
   color: #fff;
 }
 #spam-avenger-panel .sf-actions button.sf-btn-blue:hover { background: #1765cc; }
+/* RC11: neutral — neither lane color. The walk button
+   wears it: walking the redirects sends no email and
+   opens no form, so under the color grammar it may
+   wear neither green nor blue. */
+#spam-avenger-panel .sf-actions button.sf-btn-neutral {
+  background: #fff;
+  color: #202124;
+  border: 1px solid #dadce0;
+}
+#spam-avenger-panel .sf-actions button.sf-btn-neutral:hover { background: #f1f3f4; }
+#spam-avenger-panel .sf-actions button.sf-btn-neutral:disabled {
+  color: #80868b; cursor: default;
+}
+/* RC07: slate — the PID lane's own color. Full-strength
+   blue-gray (#54606a), white text — deliberate, never
+   the pale gray that reads as disabled. */
+#spam-avenger-panel .sf-actions button.sf-btn-slate {
+  background: #54606a;
+  color: #fff;
+}
+#spam-avenger-panel .sf-actions button.sf-btn-slate:hover { background: #45515a; }
 #spam-avenger-panel .sf-actions button.sf-btn-orange {
   background: #a84a08;
   color: #fff;
@@ -361,6 +396,27 @@
 #spam-avenger-panel button.sf-acc-toggle.sf-btn-blue:hover {
   background: #1765cc;
 }
+/* RC11: the mixed accordion — a section whose contents
+   span both lane kinds wears the green fill framed in
+   blue: a 9px solid #1a73e8 border. Painted by
+   saPaintSectionToggle from the rendered contents. */
+#spam-avenger-panel button.sf-acc-toggle.sf-acc-mixed {
+  border: 9px solid #1a73e8;
+  box-sizing: border-box;
+}
+/* RC07: the PID section toggle in slate. */
+#spam-avenger-panel button.sf-acc-toggle.sf-btn-slate {
+  background: #54606a; color: #fff;
+}
+#spam-avenger-panel button.sf-acc-toggle.sf-btn-slate:hover {
+  background: #45515a;
+}
+/* RC07/RC08: the hairline above the PID lane. */
+#spam-avenger-panel .sf-pid-divider {
+  border: none;
+  border-top: 1px solid #dadce0;
+  margin: 10px 0 8px;
+}
 #spam-avenger-panel .sf-acc-caret { font-size: 11px; }
 /* v1.0.66-test2: the launched-action badge. A small bold pill
    appended by content.js (span.sf-done-badge) to a lane's outer
@@ -394,7 +450,36 @@
 }
 #spam-avenger-panel .sf-dot-green { color: #1e8e3e; }
 #spam-avenger-panel .sf-dot-blue { color: #1a73e8; }
+/* RC11: the legend's marker for the mixed header — a
+   small green chip in a blue frame, rendered empty. */
+#spam-avenger-panel .sf-dot-mixed {
+  display: inline-block;
+  width: 7px; height: 7px;
+  background: #1e8e3e;
+  border: 3px solid #1a73e8;
+  border-radius: 2px;
+}
+#spam-avenger-panel .sf-dot-slate { color: #54606a; }
 #spam-avenger-panel .sf-dot-orange { color: #a84a08; }
+/* RC07/RC12: the legend is collapsible behind a small
+   "Button colors — click for details" disclosure. */
+#spam-avenger-panel .sf-legend-wrap {
+  margin: 10px 0 6px;
+}
+#spam-avenger-panel .sf-legend-toggle {
+  display: flex; align-items: center; gap: 6px;
+  background: none; border: none; padding: 0;
+  font-size: 12px; font-weight: 600; color: #5f6368;
+  cursor: pointer;
+}
+#spam-avenger-panel .sf-legend-wrap .sf-legend {
+  margin: 4px 0 0;
+}
+/* Workstream 1 (ATN): the network-lookups opt-in box at
+   the top of the lanes stack. */
+#spam-avenger-panel .sf-net-optin button {
+  margin-top: 6px;
+}
 
 /* v1.0.49: "Your data in their hands" — the data-deletion demand
    section (lib/demand.js). The Draft button is green because the

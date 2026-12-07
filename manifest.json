@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Spam Avenger for Thunderbird",
-  "version": "1.0.91",
+  "version": "1.0.93",
   "description": "Trace who really sent a spam email and draft the abuse complaint in one click inside Thunderbird. Free, no account — just click, review, send.",
   "icons": {
     "16": "icons/icon16.png",
@@ -47,6 +47,7 @@
       "matches": [
         "https://safebrowsing.google.com/*",
         "https://reportfraud.ftc.gov/*",
+        "https://report.netcraft.com/*",
         "https://legalportal.godaddy.com/*",
         "https://zy.nameabuse.net/*",
         "https://ws.nameabuse.net/*",
@@ -64,7 +65,7 @@
       "run_at": "document_idle"
     }
   ],
-  "applications": {
+  "browser_specific_settings": {
     "gecko": {
       "id": "spam-avenger-thunderbird@seraphsheriff.github.io",
       "strict_min_version": "115.0"
@@ -72,13 +73,5 @@
   },
   "optional_permissions": [
     "<all_urls>"
-  ],
-  "browser_action": {
-    "default_title": "Spam Avenger for Thunderbird",
-    "default_icon": {
-      "16": "icons/icon16.png",
-      "48": "icons/icon48.png",
-      "128": "icons/icon128.png"
-    }
-  }
+  ]
 }

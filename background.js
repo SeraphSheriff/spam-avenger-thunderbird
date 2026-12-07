@@ -357,9 +357,6 @@
     const q = msgId ? ("?tab=1&messageId=" + encodeURIComponent(String(msgId))) : "?tab=1";
     await api.tabs.create({ url: api.runtime.getURL("panel.html" + q) });
   }
-  if (api.browserAction && api.browserAction.onClicked) {
-    api.browserAction.onClicked.addListener(openAvengerTab);
-  }
   if (api.messageDisplayAction && api.messageDisplayAction.onClicked) {
     api.messageDisplayAction.onClicked.addListener(openAvengerTab);
   }
