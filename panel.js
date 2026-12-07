@@ -90,13 +90,12 @@
   // auto-update on their own; this is a manual check
   // for when the user wants to know now.
   // ATN fix (v1.0.93): the check reads the releases LIST
-  // of the shared project repo and takes the first plain
-  // version tag (v1.0.93 shape) — Thunderbird releases use
-  // plain tags; the Gmail extension's releases carry a
-  // "-gmail" suffix and are skipped. The update link
-  // points at THIS add-on's ATN listing.
+  // of this add-on's own repository (spam-avenger-thunderbird,
+  // split out of the shared project repo) and takes the
+  // first plain version tag (v1.0.93 shape). The update
+  // link points at THIS add-on's ATN listing.
   var SA_RELEASES_API =
-    "https://api.github.com/repos/SeraphSheriff/spam-avenger/releases?per_page=30";
+    "https://api.github.com/repos/SeraphSheriff/spam-avenger-thunderbird/releases?per_page=30";
   var SA_ATN_URL =
     "https://addons.thunderbird.net/en-US/thunderbird/addon/spam-avenger-for-thunderbird/";
 

@@ -23,7 +23,7 @@ No accounts. No passwords. No configuration. Nothing is ever sent automatically 
 3. Click **Add to Thunderbird**.
 
 ##### Option 2: Manual `.xpi` or Developer Install
-1. Download the `.xpi` package from [Releases](https://github.com/SeraphSheriff/spam-avenger/releases) (or zip the root of this repository).
+1. Download the `.xpi` package from [Releases](https://github.com/SeraphSheriff/spam-avenger-thunderbird/releases) (or zip the root of this repository).
 2. In Thunderbird, open **Tools → Add-ons and Themes**, click the **gear icon** (top-right), and select **Install Add-on From File...**.
 3. Select the `.xpi` file and approve the permissions prompt.
    * *For live local development:* Open `about:debugging` → **This Thunderbird** → **Load Temporary Add-on...** and select `manifest.json`.
