@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Spam Avenger for Thunderbird",
-  "version": "1.0.93",
+  "version": "1.0.94",
   "description": "Trace who really sent a spam email and draft the abuse complaint in one click inside Thunderbird. Free, no account — just click, review, send.",
   "icons": {
     "16": "icons/icon16.png",
@@ -60,6 +60,7 @@
         "https://newfold.com/*",
         "https://www.enom.com/*",
         "https://www.juyu.com/*",
+        "https://abuse.cleandns.space/*",
         "https://icann-nsp.my.site.com/*"
       ],
       "run_at": "document_idle"

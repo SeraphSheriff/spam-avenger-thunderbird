@@ -1,4 +1,4 @@
-/* Spam Avenger for Gmail — floating button + results panel. */
+/* Spam Avenger for Thunderbird — results panel. */
 
 #spam-avenger-btn {
   position: fixed;
@@ -258,7 +258,7 @@
    v1.0.39: the complaint utility buttons follow the same rule and
    their labels carry the user's remaining step — Copy complaint
    is yellow (user pastes it into an email themselves), Open in
-   Gmail is green (compose opens addressed and filled; user just
+   Thunderbird is green (compose opens addressed and filled; user just
    reviews and clicks Send).
    v1.0.44: Copy complaint moves to a third color, orange — its
    path has NO guide after the click (the user is on their own
@@ -283,7 +283,7 @@
      made it unreadable — so it became deep gold #9e6a03 + white
      text, which survives the repainter. v1.0.64: Michael
      replaced the color outright (the gold "looks like a flavor
-     of baby diaper shit") — Gmail blue #1a73e8 + white text.
+     of baby diaper shit") — blue #1a73e8 + white text.
      White on a saturated background keeps the dark-mode
      survival the gold was bought for, no color-scheme
      guarding (his call). The class was renamed yellow→blue
@@ -472,6 +472,26 @@
   font-size: 12px; font-weight: 600; color: #5f6368;
   cursor: pointer;
 }
+/* 1.0.94: the "Report details" disclosure (the form
+   kits' collapsed material) — same quiet bare-text
+   chrome as the legend toggle; the kit it wraps keeps
+   its own styles. Ported from the original extension. */
+#spam-avenger-panel .sf-fallback-wrap { margin: 2px 0; }
+#spam-avenger-panel .sf-fallback-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: #5f6368;
+  cursor: pointer;
+  text-align: left;
+}
+#spam-avenger-panel .sf-fallback-body { margin-top: 2px; }
 #spam-avenger-panel .sf-legend-wrap .sf-legend {
   margin: 4px 0 0;
 }
@@ -484,7 +504,7 @@
 /* v1.0.49: "Your data in their hands" — the data-deletion demand
    section (lib/demand.js). The Draft button is green because the
    addon does the work: the letter opens addressed and filled in
-   Gmail and the user just reviews and clicks Send. The section
+   Thunderbird and the user just reviews and clicks Send. The section
    reuses .sf-actions / .sf-details-toggle / .sf-fine chrome.
    v1.0.51: the section moved to the bottom of the panel, below
    "Also report it", in its own zone (.sf-fight): a ruled divider
@@ -587,7 +607,7 @@
    complaint lane only. The website errand in the demand
    step is the only guidance path now. */
 /* v1.0.55: the website-errand instruction line doubles as the
-   empty-To guard's pointer: clicking "Open in Gmail" with an
+   empty-To guard's pointer: clicking "Open in Thunderbird" with an
    empty field flashes it (a soft highlight that fades) so the
    user's eye lands on the errand that fills the field. */
 #spam-avenger-panel .sf-demand-instr {

@@ -1,8 +1,7 @@
-/* Spam Avenger for Gmail — background worker (v1.0.73).
+/* Spam Avenger for Thunderbird — background worker (v1.0.73).
  *
- * A thin network proxy for the panel, plus (v1.0.83) the
- * Gmail-access toolbar badge. The proxy exists for one reason: the lane-gating checks need to fetch
- * exists for one reason: the lane-gating checks need to fetch
+ * A thin network proxy for the panel. It exists for one reason: the
+ * lane-gating checks need to fetch
  * the SENDER's and the LINK's websites (arbitrary hosts a
  * content script cannot read — page-origin CORS), read DNS
  * answers, and enumerate subdomains via crt.sh. All decisions
@@ -164,16 +163,9 @@
       });
   }
 
-  // v1.0.83: the Gmail-access badge. Firefox MV3 can leave
-  // the manifest's host permissions ungranted after install,
-  // so the shield silently never paints (see lib/demand.js
-  // for the popup half of this fix). While access to the
-  // Gmail origin is ungranted, the toolbar action carries a
-  // "!" badge — a visible something's-wrong mark before the
-  // user clicks anything. Granted (Chrome, always) clears
-  // it, silently. Checked at install/startup and whenever
-  // permissions change; an API that can't answer leaves the
-  // badge alone.
+  // NOTE: the original extension's v1.0.83 access badge was never
+  // ported — this manifest carries no webmail origin, so there is
+  // nothing to badge.
 
   // v1.0.95: the redirect walk, for the panel's Payload
   // domains section. On the user's click ONLY (the panel

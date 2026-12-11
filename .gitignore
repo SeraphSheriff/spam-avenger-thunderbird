@@ -1,1 +1,4 @@
 *.xpi
+WEBEXT-LINTER-CACHE/
+xpi-review-*/
+QUEUED-*.md
