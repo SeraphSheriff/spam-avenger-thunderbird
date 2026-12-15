@@ -57,7 +57,7 @@
   // and version. The version beside it is SF_VERSION —
   // read from the manifest at runtime, never hardcoded,
   // so the two can never disagree about the build number.
-  var SA_BUILD_LABEL = "RC1.94";
+  var SA_BUILD_LABEL = "";
 
   // The header's full text, composed from the build
   // label and the running version (v1.0.94, the queued
@@ -779,7 +779,7 @@
   var SA_HISTORY_KEY = "saActionHistory";
   var SA_HISTORY_MAX = 100;
   var SA_LANES = ["complaint", "ftc", "sb", "fwd", "google", "pid",
-    "website", "registrar", "linkhost"];
+    "website", "registrar", "linkhost", "spoofnotice"];
 
   // The record key for a message: the analysis Message-ID (the
   // header, from lib/analyze.js) when there is one, else the legacy
@@ -1127,6 +1127,9 @@
         return a.linkComplaint
           ? String(a.linkComplaint.to || "")
           : (a.linkHost ? String(a.linkHost.org || "") : "");
+      case "spoofnotice":
+        return a.registrarInfo
+          ? String(a.registrarInfo.registrarAbuse || "") : "";
       case "ftc": return "ReportFraud.ftc.gov (FTC)";
       case "sb": return "Google Safe Browsing";
       case "fwd": return "reportphishing@apwg.org + contact@cisa.dhs.gov + scam@netcraft.com";
@@ -1134,6 +1137,51 @@
       case "pid": return "the company (data-deletion demand)";
       default: return "";
     }
+  }
+
+  // v1.0.95 (spoofed-domain notice lane): a contact email
+  // published on a website's own pages, read from the
+  // probe's raw HTML under the standing footer rule —
+  // mailto: links AND Cloudflare-scrambled data-cfemail
+  // values (hex; the first byte is the XOR key) are both
+  // real published addresses. An address at the site's
+  // own domain outranks any other; obvious non-addresses
+  // (schema namespaces, asset filenames, example domains)
+  // are skipped. Null when the page publishes none — the
+  // notice lane never guesses an address.
+  function saSiteEmailFromHtml(html, ownDomain) {
+    var s = String(html || "");
+    if (!s) return null;
+    var found = [];
+    var m;
+    var mailtoRx = /mailto:([^"'?>\s]+)/gi;
+    while ((m = mailtoRx.exec(s)) !== null) {
+      try { found.push(decodeURIComponent(m[1])); }
+      catch (e) { found.push(m[1]); }
+    }
+    var cfRx = /data-cfemail="([0-9a-fA-F]+)"/g;
+    while ((m = cfRx.exec(s)) !== null) {
+      var hex = m[1];
+      if (hex.length < 6 || hex.length % 2) continue;
+      var key = parseInt(hex.slice(0, 2), 16);
+      var dec = "";
+      for (var i = 2; i < hex.length; i += 2) {
+        dec += String.fromCharCode(
+          parseInt(hex.slice(i, i + 2), 16) ^ key);
+      }
+      found.push(dec);
+    }
+    var emailRx = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    var junkRx = /w3\.org|sentry|example\.(com|org|net)$|\.(png|jpe?g|gif|svg|webp)$/i;
+    var own = String(ownDomain || "").toLowerCase();
+    var fallback = null;
+    for (var j = 0; j < found.length; j++) {
+      var addr = String(found[j] || "").trim().toLowerCase();
+      if (!emailRx.test(addr) || junkRx.test(addr)) continue;
+      if (own && addr.split("@").pop() === own) return addr;
+      if (!fallback) fallback = addr;
+    }
+    return fallback;
   }
 
   // Fire-and-forget sighting write. Every failure is
@@ -1809,6 +1857,17 @@
     // the click will run (fitGivenComplaint, same account,
     // same complaint object), so the warning and the click
     // can never disagree.
+    // v1.0.95 (Gmail interface port, §19): the paste-mode
+    // warning is now the STEPS and nothing else. The old
+    // element led with a too-long justification sentence
+    // — banned by the port spec wherever it appears (the
+    // lib's PASTE_MODE_WARNING string is deleted with
+    // it). What the reader needs is what to do: three
+    // keystrokes and Send. The prediction itself is
+    // unchanged and still drives button labels elsewhere.
+    var SF_PASTE_STEPS = "Click the button below. In the " +
+      "draft that opens, click in the body, press Ctrl+A, " +
+      "then Ctrl+V, then click Send.";
     function pasteWarnEl(complaint) {
       var plan = null;
       try {
@@ -1817,7 +1876,7 @@
       } catch (e) {}
       if (!plan || plan.mode !== "paste") return null;
       return h("p", { "class": "sf-note sf-paste-warn" },
-        window.SpamAvenger.PASTE_MODE_WARNING);
+        SF_PASTE_STEPS);
     }
 
     // v1.0.36: the info block (meta grid, makeup callout, Red flags)
@@ -2400,8 +2459,10 @@
       var paste = !!(plan && plan.mode === "paste");
       mailPasteWarnEl.style.display = paste ? "" : "none";
       if (paste) {
-        mailPasteWarnEl.textContent =
-          window.SpamAvenger.PASTE_MODE_WARNING;
+        // v1.0.95 (§19): steps only — the too-long
+        // justification is deleted everywhere it
+        // appeared.
+        mailPasteWarnEl.textContent = SF_PASTE_STEPS;
       }
     }
     function applyLaunchedBadge(lane, ts, already) {
@@ -2913,6 +2974,19 @@
     function renderDomainTraceSections() {
       var w = a.websiteHost;
       var pidToggle = stack.querySelector("#sf-sec-pid-toggle");
+      // v1.0.95: the spoofed-domain notice plan (lib
+      // spoofNoticePlan) — computed once here, from the
+      // analysis plus the sender site's published email
+      // the lane gate's probe found. The suppression note
+      // below points at the lane when it exists; the lane
+      // itself renders at the end of this pass.
+      var noticePlan = window.SpamAvenger.spoofNoticePlan
+        ? window.SpamAvenger.spoofNoticePlan(a,
+            a.laneGate ? a.laneGate.senderSiteEmail : null)
+        : null;
+      var notice = noticePlan
+        ? window.SpamAvenger.buildSpoofNotice(a, noticePlan)
+        : null;
       // v1.0.72: lane-gating outcomes that REPLACE a section
       // with one plain explanation line (runLaneGating ran
       // before this render and recorded them on the analysis):
@@ -2951,6 +3025,11 @@
         // explains both absences.
         placeGateNote("Website host and Registrar:",
           window.SpamAvenger.SPOOF_DOMAIN_EXPLANATION);
+        if (notice) {
+          placeGateNote("Notify the spoofed domain:",
+            "The domain's owner is notified instead \u2014 " +
+            "see the notice lane below.");
+        }
         // The traced facts are still evidence: the website
         // rows join Show details in the same prefixed form
         // the no-contact branch below uses. (The Show
@@ -3494,31 +3573,49 @@
           badgeTargets.linkhost = { els: [lSec.toggle] };
           placeAbovePid(lSec);
           var lw = h("div", { "class": "sf-complaint" });
-          lw.appendChild(h("p", { "class": "sf-note" },
+          // v1.0.95 (Gmail interface port, §19): the email
+          // door wears the form lane's face. The paste
+          // prediction runs FIRST (the element is never
+          // rendered — it only answers "will this paste?")
+          // and picks the button's label, so the label
+          // tells the truth: in paste mode it names the
+          // three keystrokes. The explainer, the six fact
+          // rows and the draft move into ONE collapsed
+          // "Details — click for details" disclosure in
+          // their old order; the face keeps the heading,
+          // ONE instruction line in paste mode, and the
+          // button. (The Gmail build shipped this shape in
+          // its RC19; the copy here is Thunderbird's own —
+          // its compose flow is Thunderbird's, not "Open
+          // in Gmail.")
+          var lPaste = pasteWarnEl(a.linkComplaint);
+          var lDetNodes = [];
+          lDetNodes.push(h("p", { "class": "sf-note" },
             "Separate from the mail host above and from the " +
             "sender's own website: this is who hosts the PAGE " +
             "this message's link leads to — the page its " +
             "readers are sent to."));
-          lw.appendChild(mkRow("Page", lh.url || "unknown"));
-          lw.appendChild(mkRow("Domain", lh.domain || "unknown"));
-          lw.appendChild(mkRow("Website IP", lh.ip +
+          lDetNodes.push(mkRow("Page", lh.url || "unknown"));
+          lDetNodes.push(mkRow("Domain", lh.domain || "unknown"));
+          lDetNodes.push(mkRow("Website IP", lh.ip +
             (lh.checkedDate ? " (checked " + lh.checkedDate + ")" : ""),
             true));
           if (lh.host && lh.host !== "unknown") {
-            lw.appendChild(mkRow("Host", lh.host));
+            lDetNodes.push(mkRow("Host", lh.host));
           }
-          if (lh.org) lw.appendChild(mkRow("Owned by", lh.org));
-          lw.appendChild(mkRow("Abuse contact", a.linkComplaint.to));
+          if (lh.org) lDetNodes.push(mkRow("Owned by", lh.org));
+          lDetNodes.push(mkRow("Abuse contact", a.linkComplaint.to));
           var lTa = h("textarea", { id: "sf-link-text" });
           lTa.readOnly = true;
           lTa.value = "To: " + a.linkComplaint.to +
             "\nSubject: " + a.linkComplaint.subject +
             "\n\n" + a.linkComplaint.body;
-          lw.appendChild(lTa);
+          lDetNodes.push(lTa);
           var lBtn = h("button", { id: "sf-link-compose",
             "class": "sf-btn-green" },
-            h("span", { "class": "sf-btn-label" },
-              "Open in Thunderbird — just click Send"));
+            h("span", { "class": "sf-btn-label" }, lPaste
+              ? "Open in Thunderbird — Ctrl+A, Ctrl+V, Send"
+              : "Open in Thunderbird — just click Send"));
           badgeTargets.linkhost.els.push(lBtn);
           // The lane name rides wireCompose now (it used to
           // be null, with a bare sighting recorded by a
@@ -3526,9 +3623,14 @@
           // AND the sighting through recordLaunched, and
           // badges this button; the toggle mirrors it.
           wireCompose(lBtn, a.linkComplaint, "linkhost");
-          var lPaste = pasteWarnEl(a.linkComplaint);
-          if (lPaste) lw.appendChild(lPaste);
+          if (lPaste) {
+            lw.appendChild(h("p", { "class": "sf-note" },
+              "In the draft that opens: Ctrl+A, Ctrl+V, " +
+              "then Send."));
+          }
           lw.appendChild(h("div", { "class": "sf-actions" }, lBtn));
+          lw.appendChild(payloadKitAccordion(lDetNodes,
+            "linkhost", "Details — click for details"));
           lSec.panel.appendChild(lw);
         } else {
           // Public 1.0.72 release (internal build .73): the
@@ -4392,6 +4494,102 @@
           (ri.registrar || ri.registrarAbuse)) {
         try { renderIcannEscalationOffer(ri); } catch (e) {}
       }
+      // v1.0.95: the spoofed-domain notice lane — a GREEN
+      // email lane standing in for the suppressed website
+      // host and registrar lanes when the From domain is
+      // proven spoofed and publishes no SPF/DMARC. The
+      // notice opens a compose directly (tb_compose, the
+      // Google-report button's path) so the raw message
+      // rides along as original-message.txt — the letter
+      // says it is attached, so it is. The lane records
+      // its launch like every green lane.
+      if (notice) {
+        var nSec = acc.section("sf-sec-spoofnotice",
+          "sf-btn-green",
+          "Notify the spoofed domain \u2014 ready to send");
+        badgeTargets.spoofnotice = { els: [nSec.toggle] };
+        placeAbovePid(nSec);
+        var nw = h("div", { "class": "sf-complaint" });
+        if (noticePlan.ownerEmail) {
+          nw.appendChild(h("p", { "class": "sf-note" },
+            "Goes to the domain's registrar (" +
+            (noticePlan.registrarAbuse || "") + ") and to " +
+            "the owner, at the address found in " +
+            (noticePlan.ownerRoute === "registration record"
+              ? "the domain's registration record."
+              : "the domain's own website.")));
+        } else {
+          nw.appendChild(h("p", { "class": "sf-note" },
+            "No reachable address for the domain's owner " +
+            "was found \u2014 this goes to the domain's " +
+            "registrar alone, and the registrar can pass " +
+            "it on."));
+        }
+        if (noticePlan.registrarAbuse &&
+            /@godaddy\.com$/i.test(noticePlan.registrarAbuse)) {
+          nw.appendChild(h("p", { "class": "sf-note" },
+            "GoDaddy does not monitor its abuse mailbox " +
+            "\u2014 it sends reporters to its Abuse " +
+            "Reporting Form instead, and its WHOIS page " +
+            "for a domain carries a form for contacting " +
+            "the domain's owner. The email is still worth " +
+            "sending for the record; the forms are where " +
+            "action comes from."));
+        }
+        var nTa = h("textarea", { id: "sf-spoofnotice-text" });
+        nTa.readOnly = true;
+        nTa.value = "To: " + notice.to.join(", ") +
+          "\nSubject: " + notice.subject + "\n\n" + notice.body;
+        nw.appendChild(nTa);
+        var nBtn = h("button", { id: "sf-spoofnotice-compose",
+          "class": "sf-btn-green" },
+          h("span", { "class": "sf-btn-label" },
+            "Open in Thunderbird \u2014 just click Send"));
+        badgeTargets.spoofnotice.els.push(nBtn);
+        nBtn.addEventListener("click", function () {
+          recordLaunched("spoofnotice");
+          applyLaunchedBadge("spoofnotice", Date.now());
+          var api = typeof browser !== "undefined"
+            ? browser : chrome;
+          api.runtime.sendMessage({
+            kind: "tb_compose",
+            to: notice.to.slice(),
+            subject: notice.subject,
+            body: notice.body,
+            attachRawEml: window.__TB_ACTIVE_RAW__ || "",
+            emlFilename: "original-message.txt"
+          }).catch(function () {});
+        });
+        nw.appendChild(h("div", { "class": "sf-actions" }, nBtn));
+        nSec.panel.appendChild(nw);
+      }
+      // v1.0.95: false registration data on the SENDER
+      // domain — the same leg the payload rows carry,
+      // standing under the registrar section as its own
+      // block. Never on a suppressed (spoofed) domain:
+      // that registration belongs to a bystander, and
+      // spoofed legitimate domains are out of this lane's
+      // scope by its spec.
+      if (!a.spoofDomainSuppressed && ri && ri.registrant &&
+          window.SpamAvenger.whoisInaccuracyFindings) {
+        var sFindings = window.SpamAvenger
+          .whoisInaccuracyFindings(ri, a.senderRegistrantEmailMx);
+        if (sFindings.length) {
+          var sSec = acc.section("sf-sec-whois-sender",
+            "sf-btn-blue",
+            "Registration data \u2014 report false data to ICANN");
+          placeAbovePid(sSec);
+          var sw = h("div", { "class": "sf-complaint" });
+          sw.appendChild(whoisLegEl(
+            (window.SpamAvenger.registrableDomain
+              ? window.SpamAvenger.registrableDomain(
+                  a.senderDomain || "")
+              : a.senderDomain) || a.senderDomain || "",
+            ri, sFindings,
+            String(a.senderDomain || "") + "|whois"));
+          sSec.panel.appendChild(sw);
+        }
+      }
       // v1.0.71 fix: preset the website/registrar badges from
       // stored history. This render runs asynchronously (the
       // domain trace is a network promise), long after the main
@@ -4401,7 +4599,8 @@
       var domainHistStore = saStorageLocal();
       saLoadLaunched(domainHistStore, msgKey, function (rec) {
         if (!rec) return;
-        ["website", "registrar", "linkhost"].forEach(function (lane) {
+        ["website", "registrar", "linkhost", "spoofnotice"]
+        .forEach(function (lane) {
           if (typeof rec[lane] === "number") {
             applyLaunchedBadge(lane, rec[lane]);
           }
@@ -4664,6 +4863,85 @@
         try { if (typeof saBadgeOnElement === "function") saBadgeOnElement(btn, saLaunchedText(Date.now())); } catch (e) {}
       });
     }
+    // v1.0.95: the false-WHOIS leg (shared by the payload
+    // rows and the sender-domain block) — the findings on
+    // the face (each false field, its value, and why it
+    // is false), ONE blue button that copies the
+    // assembled facts and opens ICANN's RDDS Inaccuracy
+    // form, and the guide in a collapsed Details
+    // disclosure. Blue with \u2197: it is a form lane.
+    // The button carries the \u2713 + time chip from
+    // payloadLaunched under launchKey, like the rows'
+    // other legs.
+    function whoisLegEl(domain, registrarInfo, findings,
+                        launchKey) {
+      var SA = window.SpamAvenger;
+      var w = h("div", null);
+      w.appendChild(h("b", null, "Registration data"));
+      findings.forEach(function (f) {
+        w.appendChild(h("p", { "class": "sf-note" },
+          h("b", null, f.field + ": "),
+          String(f.value || "") + " \u2014 " + f.problem));
+      });
+      var facts = SA.buildWhoisInaccuracyFacts
+        ? SA.buildWhoisInaccuracyFacts(domain, registrarInfo,
+            findings)
+        : "";
+      var wBtnLabel = h("span", { "class": "sf-btn-label" },
+        "Copy the facts & open the ICANN RDDS " +
+        "Inaccuracy form \u2197");
+      var wBtn = h("button", { "class": "sf-btn-blue",
+        "type": "button" }, wBtnLabel);
+      wBtn.addEventListener("click", function () {
+        var now = Date.now();
+        payloadLaunched[launchKey] = now;
+        saBadgeOnElement(wBtn, "payload", now, false);
+        var copied = false;
+        if (navigator.clipboard) {
+          navigator.clipboard.writeText(facts)
+            .catch(function () {});
+          copied = true;
+        }
+        var origLabel = wBtnLabel.textContent;
+        wBtnLabel.textContent = copied
+          ? "Copied! The form is open \u2014 paste the " +
+            "facts into its details field (Ctrl+V)"
+          : "The form is open \u2014 the facts are in the " +
+            "panel above; copy them into the form";
+        setTimeout(function () {
+          wBtnLabel.textContent = origLabel;
+        }, 6000);
+        window.open("https://icann.org/wicf", "_blank",
+          "noopener");
+      });
+      var wPrior = payloadLaunched[launchKey];
+      if (wPrior) saBadgeOnElement(wBtn, "payload", wPrior, false);
+      w.appendChild(h("div", { "class": "sf-actions" }, wBtn));
+      var guideNodes = [];
+      guideNodes.push(h("p", { "class": "sf-note" },
+        "ICANN's RDDS Inaccuracy form is where false " +
+        "registration data is reported. The button " +
+        "copies the facts; on the form, paste them into " +
+        "the details field and name the data element " +
+        "each one concerns. Your own details are never " +
+        "filled in for you \u2014 enter only what the form " +
+        "requires of a reporter, or use its anonymous " +
+        "route where it offers one."));
+      guideNodes.push(h("p", { "class": "sf-note" },
+        "What counts as false here: a registrant email " +
+        "whose domain publishes no mail servers, a phone " +
+        "number in a known-dead pattern, an address that " +
+        "is placeholder text, or a postal code that " +
+        "cannot belong to its stated country. " +
+        "Privacy-protected or redacted data is never " +
+        "reported \u2014 shielding is not an inaccuracy, " +
+        "and non-response by a registrant is not " +
+        "evidence of anything."));
+      w.appendChild(payloadKitAccordion(guideNodes,
+        launchKey.replace(/[^a-z0-9]+/gi, "-") + "-whois",
+        "Details \u2014 click for details"));
+      return w;
+    }
     // 1.0.94 (port of the original extension's helper, its
     // RC02/RC03 chrome): ONE bare-text disclosure in
     // the "Report details — click for details" shape —
@@ -4756,18 +5034,26 @@
       // the button, render-scoped in payloadLaunched under
       // launchKey ("<domain>|registrar" / "<domain>|host")
       // \u2014 no launched line (RC15).
+      // v1.0.95 (Gmail interface port, §20): the paste
+      // element is DELETED from the block, not collapsed.
+      // The prediction runs before the button is built
+      // (pasteWarnEl answers "will this paste?" — the
+      // element itself never renders), and the label
+      // carries the whole instruction: in paste mode it
+      // names the keystrokes. The RC14 steps text renders
+      // nowhere in the block now.
       var w = h("div", null);
+      var paste = pasteWarnEl(complaint);
       var btn = h("button", { "class": "sf-btn-green",
         "type": "button" },
-        h("span", { "class": "sf-btn-label" },
-          "Open in Thunderbird \u2014 just click Send"));
+        h("span", { "class": "sf-btn-label" }, paste
+          ? "Open in Thunderbird \u2014 Ctrl+A, Ctrl+V, Send"
+          : "Open in Thunderbird \u2014 just click Send"));
       payloadCompose(btn, complaint, function () {
         var now = Date.now();
         payloadLaunched[launchKey] = now;
         saBadgeOnElement(btn, "payload", now, false);
       });
-      var paste = pasteWarnEl(complaint);
-      if (paste) w.appendChild(paste);
       w.appendChild(h("div", { "class": "sf-actions" }, btn));
       var prior = payloadLaunched[launchKey];
       if (prior) saBadgeOnElement(btn, "payload", prior, false);
@@ -4777,14 +5063,39 @@
       var SA = window.SpamAvenger;
       var wrap = h("div", { "class": "sf-payload-row" });
       var key = pd.domain.replace(/[^a-z0-9]+/gi, "-");
-      wrap.appendChild(h("p", { "class": "sf-payload-domain" },
-        h("b", null, pd.domain)));
+      // v1.0.95 (Gmail interface port, §20): a row with
+      // nothing to act on is a COLLAPSED one-liner — the
+      // toggle names the domain ("<domain> — click for
+      // details") and the note rides inside it; no
+      // standalone domain line stands over a bare note.
+      // The redirect provenance nodes fold in with the
+      // note on a benign row (the walk's chain is that
+      // row's whole story); on a legged row they stay on
+      // the face as before. Legged rows keep the domain
+      // heading. Note text byte-untouched.
+      function collapseNotes(nodes) {
+        return payloadKitAccordion(nodes, key + "-note",
+          pd.domain + " \u2014 click for details");
+      }
+      var viaNodes = [];
+      if (pd.viaRedirect) {
+        viaNodes.push(h("p", { "class": "sf-note" },
+          "Behind a redirect from " +
+          (pd.viaRedirect.parentDomain ||
+            "the message\u2019s link") +
+          " \u2014 the message never names this domain; " +
+          "the walk found it."));
+        viaNodes.push(h("p", { "class": "sf-fine" },
+          (pd.viaRedirect.chain || []).join(" \u2192 ")));
+      }
       if (pd.coveredBySender) {
-        wrap.appendChild(h("p", { "class": "sf-note" },
+        var covNodes = viaNodes.slice();
+        covNodes.push(h("p", { "class": "sf-note" },
           "This is the sender\u2019s own domain \u2014 the " +
           "message\u2019s links live here too, and its " +
           "registrar and host lanes are the ones above. " +
           "Nothing is duplicated for it here."));
+        wrap.appendChild(collapseNotes(covNodes));
         return wrap;
       }
       // v1.0.98 (link-type fix): a furniture-only row —
@@ -4795,32 +5106,29 @@
       // instead of letting its first URL stand under an
       // "Advertised in the message" line.
       if (pd.furnitureOnly) {
-        wrap.appendChild(h("p", { "class": "sf-note" },
+        var furNodes = viaNodes.slice();
+        furNodes.push(h("p", { "class": "sf-note" },
           "This domain appears in the message only as " +
           "page furniture \u2014 an image the message " +
           "loads, or a structural reference \u2014 not a " +
           "page it sends its readers to. It stays in " +
           "the evidence, but no complaint was prepared " +
           "against it."));
+        wrap.appendChild(collapseNotes(furNodes));
         return wrap;
       }
-      if (pd.viaRedirect) {
-        wrap.appendChild(h("p", { "class": "sf-note" },
-          "Behind a redirect from " +
-          (pd.viaRedirect.parentDomain ||
-            "the message\u2019s link") +
-          " \u2014 the message never names this domain; " +
-          "the walk found it."));
-        wrap.appendChild(h("p", { "class": "sf-fine" },
-          (pd.viaRedirect.chain || []).join(" \u2192 ")));
-      }
       if (pd.benign) {
-        wrap.appendChild(h("p", { "class": "sf-note" },
+        var benNodes = viaNodes.slice();
+        benNodes.push(h("p", { "class": "sf-note" },
           "A major platform \u2014 the link\u2019s decoy " +
           "destination, not part of the operation. No " +
           "complaint was prepared against it."));
+        wrap.appendChild(collapseNotes(benNodes));
         return wrap;
       }
+      wrap.appendChild(h("p", { "class": "sf-payload-domain" },
+        h("b", null, pd.domain)));
+      viaNodes.forEach(function (n) { wrap.appendChild(n); });
       // --- the platform leg (v1.0.96) ---
       // A platform row (lib platformForHost marked it in
       // the trace) renders INSTEAD of the registrar leg:
@@ -5006,6 +5314,23 @@
             "prepared for this domain."));
         }
       }
+      // v1.0.95: the false-WHOIS leg — when this row's
+      // registration data is published AND demonstrably
+      // false, the ICANN RDDS Inaccuracy leg stands
+      // under the registrar leg. Bystander and furniture
+      // rows never reach it (their registrar legs closed
+      // in the trace); shielded records produce no
+      // findings by construction.
+      if (pd.registrarInfo && pd.registrarInfo.registrant &&
+          SA.whoisInaccuracyFindings) {
+        var pdFindings = SA.whoisInaccuracyFindings(
+          pd.registrarInfo, pd.registrantEmailMx);
+        if (pdFindings.length) {
+          wrap.appendChild(whoisLegEl(pd.domain,
+            pd.registrarInfo, pdFindings,
+            pd.domain + "|whois"));
+        }
+      }
       // --- the host leg ---
       wrap.appendChild(h("b", null, "Host"));
       // v1.0.96: a platform row whose host lane is the
@@ -5126,57 +5451,108 @@
       // carries the \u2713 + time chip under
       // "<domain>|netcraft".
       var ncLead = SA.primaryLink ? SA.primaryLink(a) : null;
-      var ncOk = !pd.furnitureOnly && !!pd.url &&
+      var ncBase = !pd.furnitureOnly && !!pd.url &&
         !(pd.bystander &&
-          (pd.urls || []).indexOf(ncLead) === -1) &&
-        !!(SA.buildPayloadNetcraftEvidence &&
-          SA.buildPayloadNetcraftEvidence(a, pd));
-      if (ncOk) {
-        wrap.appendChild(h("b", null, "Netcraft"));
-        wrap.appendChild(h("p", { "class": "sf-note" },
-          "Netcraft blocks reported phish in browser " +
-          "and antivirus feeds and pursues the takedown " +
-          "with the host and registrar."));
-        var ncEvidence = SA.buildPayloadNetcraftEvidence(a, pd);
-        var nBtnLabel = h("span", { "class": "sf-btn-label" },
-          "Copy evidence & open the Netcraft report form \u2197");
-        var nBtn = h("button", { "class": "sf-btn-blue",
-          "type": "button" }, nBtnLabel);
-        var ncLaunchKey = (pd.domain || "") + "|netcraft";
-        nBtn.addEventListener("click", function () {
-          var ncNow = Date.now();
-          payloadLaunched[ncLaunchKey] = ncNow;
-          saBadgeOnElement(nBtn, "payload", ncNow, false);
-          var copied = false;
-          if (navigator.clipboard) {
-            navigator.clipboard.writeText(ncEvidence)
-              .catch(function () {});
-            copied = true;
-          }
-          var origLabel = nBtnLabel.textContent;
-          nBtnLabel.textContent = copied
-            ? "Copied! The form is open \u2014 the guide " +
-              "there pastes it in for you"
-            : "The form is open \u2014 the guide there " +
-              "pastes the report text in for you";
-          setTimeout(function () {
-            nBtnLabel.textContent = origLabel;
-          }, 6000);
-          stashThenOpen("https://report.netcraft.com/report",
-            function () {}, null, {
-              netcraft: {
-                evidence: ncEvidence,
-                url: pd.url || "",
-                domain: pd.domain || ""
-              }
-            })({});
-        });
-        var ncPrior = payloadLaunched[ncLaunchKey];
-        if (ncPrior) {
-          saBadgeOnElement(nBtn, "payload", ncPrior, false);
+          (pd.urls || []).indexOf(ncLead) === -1);
+      if (ncBase) {
+        // v1.0.95: the IPFS gate
+        // (thunderbird-netcraft-ipfs-gate-queued.md).
+        // The leg surfaces only when an IPFS route is
+        // found — in the row's own URLs (string work,
+        // always available) or in the lane-gating
+        // probe's landing for the row carrying the
+        // primary link (final URL + page text, stashed
+        // on a.laneGate by runLaneGating). A probe that
+        // actually inspected the landing and found no
+        // IPFS route replaces the leg with a collapsed
+        // note saying why; when nothing was inspected
+        // (lookups off, or a row the probe never
+        // visited), the leg behaves exactly as before —
+        // the panel never claims a check that did not
+        // run. When the IPFS URL is the payload, the
+        // submitted evidence carries THAT URL.
+        var ncFacts = null;
+        if (a.laneGate && ncLead &&
+            (pd.urls || []).indexOf(ncLead) !== -1 &&
+            (a.laneGate.linkFinalUrl || a.laneGate.linkPageRaw)) {
+          ncFacts = {
+            finalUrl: a.laneGate.linkFinalUrl || null,
+            pageText: a.laneGate.linkPageRaw || null
+          };
         }
-        wrap.appendChild(
-          h("div", { "class": "sf-actions" }, nBtn));
+        var ncVerdict = SA.netcraftGateVerdict
+          ? SA.netcraftGateVerdict(a, pd, ncFacts)
+          : { ipfsUrl: null, looked: false };
+        var ncPd = ncVerdict.ipfsUrl
+          ? Object.assign({}, pd, { url: ncVerdict.ipfsUrl })
+          : pd;
+        var ncEvidence = (ncVerdict.ipfsUrl || !ncVerdict.looked) &&
+          SA.buildPayloadNetcraftEvidence
+          ? SA.buildPayloadNetcraftEvidence(a, ncPd) : null;
+        if (ncEvidence) {
+          wrap.appendChild(h("b", null, "Netcraft"));
+          wrap.appendChild(h("p", { "class": "sf-note" },
+            "Netcraft blocks reported phish in browser " +
+            "and antivirus feeds and pursues the takedown " +
+            "with the host and registrar."));
+          var nBtnLabel = h("span", { "class": "sf-btn-label" },
+            "Copy evidence & open the Netcraft report form \u2197");
+          var nBtn = h("button", { "class": "sf-btn-blue",
+            "type": "button" }, nBtnLabel);
+          var ncLaunchKey = (pd.domain || "") + "|netcraft";
+          nBtn.addEventListener("click", function () {
+            var ncNow = Date.now();
+            payloadLaunched[ncLaunchKey] = ncNow;
+            saBadgeOnElement(nBtn, "payload", ncNow, false);
+            var copied = false;
+            if (navigator.clipboard) {
+              navigator.clipboard.writeText(ncEvidence)
+                .catch(function () {});
+              copied = true;
+            }
+            var origLabel = nBtnLabel.textContent;
+            nBtnLabel.textContent = copied
+              ? "Copied! The form is open \u2014 the guide " +
+                "there pastes it in for you"
+              : "The form is open \u2014 the guide there " +
+                "pastes the report text in for you";
+            setTimeout(function () {
+              nBtnLabel.textContent = origLabel;
+            }, 6000);
+            stashThenOpen("https://report.netcraft.com/report",
+              function () {}, null, {
+                netcraft: {
+                  evidence: ncEvidence,
+                  url: ncPd.url || "",
+                  domain: pd.domain || ""
+                }
+              })({});
+          });
+          var ncPrior = payloadLaunched[ncLaunchKey];
+          if (ncPrior) {
+            saBadgeOnElement(nBtn, "payload", ncPrior, false);
+          }
+          wrap.appendChild(
+            h("div", { "class": "sf-actions" }, nBtn));
+        } else if (ncVerdict.looked && !ncVerdict.ipfsUrl) {
+          var ncNoteNodes = [h("p", { "class": "sf-note" },
+            "Netcraft's scanner checks a submitted page " +
+            "with its own fetcher, and the kits cloak " +
+            "against exactly that fetcher \u2014 in this " +
+            "reporting history the scanner has never " +
+            "convicted a plain hosted page; the one " +
+            "conviction was an IPFS payload, because " +
+            "content addressed by hash cannot cloak. No " +
+            "IPFS route was found in this link, where it " +
+            "lands, or the landing page's links, so no " +
+            "Netcraft report is offered for it. The full " +
+            "message still goes to Netcraft \u2014 " +
+            "scam@netcraft.com is one of the addresses " +
+            "on the Forward lane.")];
+          wrap.appendChild(payloadKitAccordion(ncNoteNodes,
+            key + "-netcraft",
+            "Netcraft \u2014 click for details"));
+        }
       }
       return wrap;
     }
@@ -5392,6 +5768,27 @@
           senderRgProbeP])
         .then(function (rs) {
           var linkInfo = rs[2];
+          // v1.0.95: two probe by-products ride the gate
+          // for the new lanes. The Netcraft IPFS gate
+          // reads the LINK probe's landing (final URL +
+          // raw page text) — its detection claims only
+          // what this probe actually fetched. The
+          // spoofed-domain notice reads a contact email
+          // published on the SENDER domain's own site,
+          // extracted from the probe's raw HTML under
+          // the footer rule (mailto: links plus
+          // Cloudflare-scrambled data-cfemail values,
+          // decoded) — the rg probe stands in when the
+          // From host is a subdomain with no site of its
+          // own.
+          if (rs[1] && rs[1].outcome === "response") {
+            gate.linkFinalUrl = rs[1].finalUrl || null;
+            gate.linkPageRaw = rs[1].raw || null;
+          }
+          var senderProbeRes = rs[0] || rs[3];
+          gate.senderSiteEmail = saSiteEmailFromHtml(
+            senderProbeRes && senderProbeRes.raw,
+            senderDomainRg);
           var jobs = [];
           // 1.0.94 (RC03 port): the registrable domain's
           // raw DNS answer, threaded out of the verdict
