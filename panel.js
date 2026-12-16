@@ -57,7 +57,7 @@
   // and version. The version beside it is SF_VERSION —
   // read from the manifest at runtime, never hardcoded,
   // so the two can never disagree about the build number.
-  var SA_BUILD_LABEL = "RC5.96";
+  var SA_BUILD_LABEL = "";
 
   // The header's full text, composed from the build
   // label and the running version (v1.0.94, the queued
