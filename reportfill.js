@@ -6570,6 +6570,82 @@
   // blockers-first and never claim a fill the live
   // page doesn't show.
 
+  // v1.0.96 (RC03): readable form evidence. A form box
+  // takes evidence a person can read — never raw
+  // encoded MIME. The lib strips binary MIME parts out
+  // of the body slices it builds, but a part whose
+  // headers live outside the slice (a single-part
+  // base64 body above all) reaches a kit as one
+  // unbroken blob of encoded lines, and the owner's
+  // RC02 live test watched the Cloudflare logs box fill
+  // with exactly that: unreadable, and long enough to
+  // break the form's own length limit besides. A line
+  // that is nothing but base64 alphabet (40+ characters
+  // of it, no spaces, no punctuation) is encoded data,
+  // not prose — prose, URLs and header lines all carry
+  // characters outside the alphabet, so they never
+  // match. A run of blob lines collapses to ONE
+  // placeholder line naming what stood there. Shared
+  // by the kits whose slices can carry raw encoded
+  // content (Cloudflare's evidence text, CleanDNS's
+  // body box).
+  function isEncodedBlobLine(line) {
+    var t = String(line == null ? "" : line).trim();
+    if (t.length < 40) return false;
+    return /^[A-Za-z0-9+/]+={0,2}$/.test(t);
+  }
+  function readableFormEvidence(text) {
+    var lines = String(text == null ? "" : text)
+      .split("\n");
+    var out = [];
+    var run = 0;
+    function flushRun() {
+      if (run) {
+        out.push("[Encoded content omitted \u2014 " +
+          "base64 data is not evidence text]");
+        run = 0;
+      }
+    }
+    lines.forEach(function (ln) {
+      if (isEncodedBlobLine(ln)) { run++; return; }
+      flushRun();
+      out.push(ln);
+    });
+    flushRun();
+    return out.join("\n");
+  }
+
+  // v1.0.96 (RC03): fit a fill to its form's stated
+  // character limit. The text is cut at a LINE boundary
+  // under the cap and a plain note names the shortening
+  // — the composed evidence leads with its facts and
+  // headers, so a head cut keeps the most probative
+  // parts and sheds body bulk first. A first line longer
+  // than the whole room (nothing to break on) is
+  // hard-cut. The result never exceeds the cap.
+  function fitFormEvidence(text, cap, limitLabel) {
+    var t = String(text == null ? "" : text);
+    if (t.length <= cap) return t;
+    var note = "[Evidence shortened to fit this " +
+      "form\u2019s " + limitLabel + " limit \u2014 the " +
+      "complete evidence is in the Spam Avenger panel.]";
+    var room = cap - note.length - 1;
+    if (room < 0) room = 0;
+    var lines = t.split("\n");
+    var kept = [];
+    var len = 0;
+    for (var i = 0; i < lines.length; i++) {
+      var add = lines[i].length + (kept.length ? 1 : 0);
+      if (len + add > room) break;
+      kept.push(lines[i]);
+      len += add;
+    }
+    if (!kept.length) {
+      return lines[0].slice(0, room) + "\n" + note;
+    }
+    return kept.join("\n") + "\n" + note;
+  }
+
   function isCloudflareHost() {
     return location.hostname === "abuse.cloudflare.com";
   }
@@ -6599,7 +6675,22 @@
       // text; the description slice alone when no
       // combined text rode). Abuse facts only, the
       // same text the pane below offers for hand-paste.
-      evidenceText: String(cf.evidence || cf.comments || "")
+      // v1.0.96 (RC03): the text is made readable and
+      // fitted HERE, at the one choke point every
+      // Cloudflare door's stash flows through (the
+      // link-host lane, the payload host leg, the
+      // payload platform leg): encoded blob lines
+      // collapse to a placeholder (readableFormEvidence)
+      // and the whole is capped at 4,900 characters —
+      // the form's own limit for this box is 5,000
+      // ("The explanation must be between 20 and 5000
+      // characters in length", the form's words under
+      // the box; the owner's Dec 15 2026 live test hit
+      // the rejection), and the RC02 fill ran over it
+      // on base64 alone.
+      evidenceText: fitFormEvidence(
+        readableFormEvidence(cf.evidence || cf.comments || ""),
+        4900, "5,000-character")
     };
   }
 
@@ -7327,7 +7418,18 @@
       description: String(cd.description || ""),
       brand: String(cd.brand || ""),
       headers: String(cd.headers || ""),
-      body: String(cd.body || ""),
+      // v1.0.96 (RC03): the body slice is the lib's
+      // "body" excerpt — padding-stripped and defanged,
+      // but built WITHOUT the binary-MIME strip, so a
+      // headerless base64 body reaches this box raw,
+      // the same leak the Cloudflare kit had. The same
+      // readable treatment applies (blob lines collapse
+      // to one placeholder). The headers slice is the
+      // lib's trimmed plain-text headers — already
+      // readable — and the form states no character
+      // limit for these boxes in the walked map, so no
+      // cap is applied here.
+      body: readableFormEvidence(cd.body || ""),
       date: String(cd.date || ""),
       // v1.0.118 (RC07): the full original message,
       // for the evidence attach. Empty when the

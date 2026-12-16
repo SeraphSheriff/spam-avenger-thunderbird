@@ -57,7 +57,7 @@
   // and version. The version beside it is SF_VERSION —
   // read from the manifest at runtime, never hardcoded,
   // so the two can never disagree about the build number.
-  var SA_BUILD_LABEL = "RC2.96";
+  var SA_BUILD_LABEL = "RC3.96";
 
   // The header's full text, composed from the build
   // label and the running version (v1.0.94, the queued
@@ -5196,8 +5196,14 @@
       // The redirect provenance nodes fold in with the
       // note on a benign row (the walk's chain is that
       // row's whole story); on a legged row they stay on
-      // the face as before. Legged rows keep the domain
-      // heading. Note text byte-untouched.
+      // the face as before. Note text byte-untouched.
+      // v1.0.96 (RC03): legged rows no longer carry a
+      // standalone domain heading either — each lane
+      // heading is the one combined line "<domain> —
+      // <Lane>" (RC02's block header + bare lane labels
+      // still split domain and lane across two lines,
+      // the owner's original complaint), and dressing
+      // rows return null before any of this (below).
       function collapseNotes(nodes) {
         return payloadKitAccordion(nodes, key + "-note",
           pd.domain + " \u2014 click for details");
@@ -5251,9 +5257,6 @@
         wrap.appendChild(collapseNotes(benNodes));
         return wrap;
       }
-      wrap.appendChild(h("p", { "class": "sf-payload-domain" },
-        h("b", null, pd.domain)));
-      viaNodes.forEach(function (n) { wrap.appendChild(n); });
       // v1.0.96 (RC01): the brand-tracker stand-down —
       // when the row's links ride a first-party brand
       // tracker (the brand's own email-tracking domain,
@@ -5267,11 +5270,21 @@
       // platform's page (LinkedIn, Facebook) — is not
       // the host of the phish and did not send the spam,
       // so the Registrar, Host, Platform and WHOIS legs
-      // do not render for it. One plain note stands in
-      // their place, naming what the domain actually is
-      // and pointing at the working lanes: the
-      // sender-host complaint and the real landing
-      // domain's lanes.
+      // do not render for it.
+      // v1.0.96 (RC03): a dressing row no longer renders
+      // in the payload list AT ALL. RC02 stood a full
+      // paragraph box in the list for each one; the
+      // owner's live test found three of them eating the
+      // section's real estate and confusing the flow (a
+      // dressing box sat directly above the redirect-
+      // walk box). The row now folds into the Blocked
+      // lanes group as ONE compact line — domain plus
+      // its dressing kind — and this function returns
+      // null; the two call sites append only non-null
+      // rows. The group starts collapsed (the standing
+      // grammar for anything with nothing to act on),
+      // and it exists because these lines are in it even
+      // when no other blocked note stands.
       var dressingHit = SA.dressingForUrls
         ? SA.dressingForUrls(pd.urls && pd.urls.length
             ? pd.urls : (pd.url ? [pd.url] : []))
@@ -5285,33 +5298,13 @@
               })()
             : null);
       if (dressingHit) {
-        var dressWhat =
-          dressingHit.kind === "tracker"
-            ? "This is " + dressingHit.name + "\u2019s own " +
-              "email-tracking domain \u2014 the message\u2019s " +
-              "link passes through the tracker as a click " +
-              "wrapper on its way to the payload. The " +
-              "tracker is " + dressingHit.name + "\u2019s real " +
-              "infrastructure, not the host of this phish"
-            : dressingHit.kind === "wrapper"
-            ? "This is a link-protection wrapper run by " +
-              dressingHit.name + " \u2014 the message\u2019s " +
-              "link passes through it on its way to the " +
-              "real destination. The wrapper is " +
-              dressingHit.name + "\u2019s real infrastructure, " +
-              "not the host of this phish"
-            : "This link goes to a page on " +
-              dressingHit.name + " \u2014 a major platform " +
-              "the message links at for dressing. " +
-              dressingHit.name + " is not the host of " +
-              "this phish";
-        wrap.appendChild(h("p", { "class": "sf-note" },
-          dressWhat + ", so no registrar or host " +
-          "complaint was prepared against it. The " +
-          "working lanes for this message are the " +
-          "sender-host complaint above and the lanes " +
-          "of the domain the link actually lands on."));
+        addBlockedNote(h("p", { "class": "sf-note" },
+          h("b", null, pd.domain),
+          " \u2014 " + dressingHit.kind + " dressing, " +
+          "no complaint prepared"));
+        return null;
       }
+      viaNodes.forEach(function (n) { wrap.appendChild(n); });
       // --- the platform leg (v1.0.96) ---
       // A platform row (lib platformForHost marked it in
       // the trace) renders INSTEAD of the registrar leg:
@@ -5330,7 +5323,8 @@
       // copy of a form lane this block already surfaced.
       if (pd.platform && !dressingHit) {
         var plat = pd.platform;
-        wrap.appendChild(h("b", null, "Platform"));
+        wrap.appendChild(h("b", null,
+          pd.domain + " \u2014 Platform"));
         wrap.appendChild(h("p", { "class": "sf-note" },
           "Platform domain \u2014 this link is a tenant " +
           plat.tenant + " on " + plat.name + ". The " +
@@ -5391,7 +5385,8 @@
       var ri = pd.registrarInfo;
       if (ri && (ri.registrar || ri.registered ||
                  ri.registrarAbuse) && !dressingHit) {
-        wrap.appendChild(h("b", null, "Registrar"));
+        wrap.appendChild(h("b", null,
+          pd.domain + " \u2014 Registrar"));
         if (ri.freshness && ri.freshness.fresh) {
           var phrase = ri.freshness.daysBefore === 0
             ? "the same day this email arrived"
@@ -5580,7 +5575,8 @@
       // the dressing rule now — tracker, wrapper and
       // platform rows all stand the leg down.
       if (!dressingHit) {
-      wrap.appendChild(h("b", null, "Host"));
+      wrap.appendChild(h("b", null,
+        pd.domain + " \u2014 Host"));
       // v1.0.96: a platform row whose host lane is the
       // SAME desk the platform block above just surfaced
       // (the host trace's form lane equals the platform's
@@ -5754,7 +5750,8 @@
           SA.buildPayloadNetcraftEvidence
           ? SA.buildPayloadNetcraftEvidence(a, ncPd) : null;
         if (ncEvidence) {
-          wrap.appendChild(h("b", null, "Netcraft"));
+          wrap.appendChild(h("b", null,
+            pd.domain + " \u2014 Netcraft"));
           wrap.appendChild(h("p", { "class": "sf-note" },
             "Netcraft blocks reported phish in browser " +
             "and antivirus feeds and pursues the takedown " +
@@ -5825,7 +5822,11 @@
       var w = h("div", { "class": "sf-complaint" });
       var rowsBox = h("div", null);
       rows.forEach(function (pd) {
-        rowsBox.appendChild(payloadRowEl(pd));
+        // v1.0.96 (RC03): a dressing row returns null —
+        // its one line lives in the Blocked lanes group
+        // (see payloadRowEl), not in this list.
+        var rowEl = payloadRowEl(pd);
+        if (rowEl) rowsBox.appendChild(rowEl);
       });
       w.appendChild(rowsBox);
       var walkStatus = h("p", { "class": "sf-fine" });
@@ -5867,7 +5868,11 @@
             .then(function (newRows) {
               if (sfCurrentMsgKey !== msgKey) return;
               (newRows || []).forEach(function (pd) {
-                rowsBox.appendChild(payloadRowEl(pd));
+                // RC03: same null contract as the
+                // initial render — a dressing row found
+                // by the walk folds into Blocked lanes.
+                var rowEl = payloadRowEl(pd);
+                if (rowEl) rowsBox.appendChild(rowEl);
               });
               var real = (newRows || []).filter(
                 function (pd) { return !pd.benign; }).length;
