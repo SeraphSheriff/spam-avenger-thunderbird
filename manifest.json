@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Spam Avenger for Thunderbird",
-  "version": "1.0.95",
+  "version": "1.0.96",
   "description": "Trace who really sent a spam email and draft the abuse complaint in one click inside Thunderbird. Free, no account — just click, review, send.",
   "icons": {
     "16": "icons/icon16.png",

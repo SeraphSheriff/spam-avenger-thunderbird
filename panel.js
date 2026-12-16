@@ -57,7 +57,7 @@
   // and version. The version beside it is SF_VERSION —
   // read from the manifest at runtime, never hardcoded,
   // so the two can never disagree about the build number.
-  var SA_BUILD_LABEL = "";
+  var SA_BUILD_LABEL = "RC1.96";
 
   // The header's full text, composed from the build
   // label and the running version (v1.0.94, the queued
@@ -1448,6 +1448,18 @@
     var a = window.__TB_ACTIVE_ANALYSIS__ || {};
     var api = typeof browser !== "undefined" ? browser : chrome;
     var cleanRaw = String(raw || "").replace(/\r\n/g, "\n");
+    // v1.0.96 (RC01): say so while the compose fills.
+    // Thunderbird's beginNew carries the whole raw
+    // source, and on a big message it can take a minute
+    // or more \u2014 the compose window sits empty and
+    // "(Not Responding)" meanwhile, and the owner's
+    // 1.0.95 live test nearly force-closed it. The
+    // label warns him off closing it until the call
+    // resolves; the resolve path below is the
+    // completion mark, as before.
+    setLabel("Composing\u2026 big messages can take a " +
+      "minute or more. The compose window may look " +
+      "hung while it fills \u2014 don\u2019t close it.");
     api.runtime.sendMessage({
       kind: "tb_compose", to: SF_FWD_TO.slice(),
       subject: "Fw: " + (a.subject || "Phishing report"),
@@ -1455,6 +1467,9 @@
     }).then(function () {
       recordLaunched("fwd");
       if (rb) { saBadgeOnElement(rb, "fwd", Date.now(), false); setLabel("Forward addressed — review and hit Send"); setTimeout(function () { setLabel("Forward phish to APWG + CISA + Netcraft"); }, 12000); }
+    }).catch(function () {
+      setLabel("The compose didn\u2019t open \u2014 " +
+        "click to try again");
     });
   }
 
@@ -2866,10 +2881,38 @@
               compRow.labelEl.textContent = origLabel;
             }, 6000);
           }
-          window.open(plan.url, "_blank", "noopener");
-          recordLaunched("complaint");
-          var now = Date.now();
-          applyLaunchedBadge("complaint", now);
+          var composeP = window.open(plan.url, "_blank", "noopener");
+          // v1.0.96 (RC01): on the compose path the
+          // window.open above hands back the background's
+          // beginNew promise (see the override) — a big
+          // complaint body fills slowly and the compose
+          // window can look hung meanwhile. Show the
+          // Composing status on the row and mark the
+          // launch only when the fill completes, so the
+          // \u2713 badge means what it says. The paste
+          // path keeps its immediate badge, as do any
+          // lanes that hand back no promise.
+          if (composeP && typeof composeP.then === "function" &&
+              plan.mode !== "paste") {
+            var compLabelEl = compRow.labelEl;
+            var compLabelOrig = compLabelEl.textContent;
+            compLabelEl.textContent =
+              "Composing\u2026 big messages can take a " +
+              "minute or more. The compose window may " +
+              "look hung while it fills \u2014 don\u2019t " +
+              "close it.";
+            composeP.then(function () {
+              recordLaunched("complaint");
+              applyLaunchedBadge("complaint", Date.now());
+              compLabelEl.textContent = compLabelOrig;
+            }, function () {
+              compLabelEl.textContent = compLabelOrig;
+            });
+          } else {
+            recordLaunched("complaint");
+            var now = Date.now();
+            applyLaunchedBadge("complaint", now);
+          }
         }, "sf-compose", "");
       badgeTargets.complaint = { el: compRow.toggle };
       showGreen = true; // Open in Thunderbird
@@ -3202,13 +3245,31 @@
             }, 6000);
             recordLaunched("website");
             applyLaunchedBadge("website", Date.now());
-            stashThenOpen(hint.url, function () {}, null, {
-              description: wEta.value || "",
-              comments: wEta.value || "",
-              evidence: wEta.value || "",
-              urls: (a.urls || []).slice(0, 10).map(function (u) { return String(u); }),
-              date: a.date || ""
-            })({});
+            // v1.0.96 (RC01): the AWS branch, same as the
+            // mail kit's and the link-host kit's — this
+            // door stashed only the generic fields, so an
+            // AWS-hosted website left the form guide with
+            // no case to load.
+            if (hint === HYPER_FORM_HINTS.aws) {
+              stashThenOpen(hint.url, function () {}, null, {
+                aws: {
+                  headerBody: window.SpamAvenger
+                    .buildFormFieldEvidence(a, "headersBody") || "",
+                  urls: (a.urls || []).slice(0, 10)
+                    .map(function (u) { return String(u); }),
+                  comments: window.SpamAvenger
+                    .buildFormFieldEvidence(a, "description") || ""
+                }
+              })({});
+            } else {
+              stashThenOpen(hint.url, function () {}, null, {
+                description: wEta.value || "",
+                comments: wEta.value || "",
+                evidence: wEta.value || "",
+                urls: (a.urls || []).slice(0, 10).map(function (u) { return String(u); }),
+                date: a.date || ""
+              })({});
+            }
           });
           var wActions = h("div", { "class": "sf-actions" },
             wFormBtn);
@@ -3483,13 +3544,34 @@
             // every other lane's.
             recordLaunched("linkhost");
             applyLaunchedBadge("linkhost", Date.now());
-            stashThenOpen(lHint.url, function () {}, null, {
-              description: lEta.value || "",
-              comments: lEta.value || "",
-              evidence: lEta.value || "",
-              urls: (a.urls || []).slice(0, 10).map(function (u) { return String(u); }),
-              date: a.date || ""
-            })({});
+            // v1.0.96 (RC01): the AWS branch the sender-IP
+            // kit has carried since v1.0.88 — this kit
+            // stashed only the generic fields, so the AWS
+            // guide on the form found no case and stood
+            // down (reportfill's guideAws names this kit
+            // in its stand-down comment; the owner's
+            // 1.0.95 live test hit it). The payload is the
+            // mail kit's, slice for slice.
+            if (lHint === HYPER_FORM_HINTS.aws) {
+              stashThenOpen(lHint.url, function () {}, null, {
+                aws: {
+                  headerBody: window.SpamAvenger
+                    .buildFormFieldEvidence(a, "headersBody") || "",
+                  urls: (a.urls || []).slice(0, 10)
+                    .map(function (u) { return String(u); }),
+                  comments: window.SpamAvenger
+                    .buildFormFieldEvidence(a, "description") || ""
+                }
+              })({});
+            } else {
+              stashThenOpen(lHint.url, function () {}, null, {
+                description: lEta.value || "",
+                comments: lEta.value || "",
+                evidence: lEta.value || "",
+                urls: (a.urls || []).slice(0, 10).map(function (u) { return String(u); }),
+                date: a.date || ""
+              })({});
+            }
           });
           var lActions = h("div", { "class": "sf-actions" },
             lFormBtn);
@@ -4819,7 +4901,30 @@
       var cfPrior = payloadLaunched[cfLaunchKey];
       if (cfPrior) saBadgeOnElement(btn, "payload", cfPrior, false);
     }
-    function payloadCopyOpen(btn, labelEl, ta, url) {
+    // v1.0.96 (RC01): the AWS guide payload for the
+    // payload section's doors — the same slices the
+    // sender-IP kit stashes for the AWS form (the
+    // complete header and body for the wizard's big
+    // box, the message's links for its URL box, the
+    // short facts narrative for Comments). Callers in
+    // payloadRowEl build it at render time and hand it
+    // to payloadCopyOpen as the guideExtra argument —
+    // the payloadCdCopyOpen pattern (precomputed by the
+    // caller, never built inside the click handler).
+    function payloadAwsGuideExtra() {
+      var SAw = window.SpamAvenger;
+      return { aws: {
+        headerBody: SAw.buildFormFieldEvidence
+          ? SAw.buildFormFieldEvidence(a, "headersBody") || ""
+          : "",
+        urls: (a.urls || []).slice(0, 10)
+          .map(function (u) { return String(u); }),
+        comments: SAw.buildFormFieldEvidence
+          ? SAw.buildFormFieldEvidence(a, "description") || ""
+          : ""
+      } };
+    }
+    function payloadCopyOpen(btn, labelEl, ta, url, guideExtra) {
       btn.addEventListener("click", function () {
         var copied = false;
         try {
@@ -4841,22 +4946,36 @@
         setTimeout(function () {
           labelEl.textContent = origLabel;
         }, 6000);
-        if ((String(url || "").indexOf("abuse.cloudflare.com") !== -1 || String(url || "").indexOf("cloud_platform_report") !== -1) && typeof stashThenOpen === "function") {
+        var isGuideUrl = String(url || "").indexOf("abuse.cloudflare.com") !== -1 || String(url || "").indexOf("cloud_platform_report") !== -1;
+        if ((isGuideUrl || guideExtra) && typeof stashThenOpen === "function") {
           var pUrls = (a.urls || []).slice(0, 10).map(function (u) { return String(u); });
-          stashThenOpen(url, function () {}, null, {
+          var extras = {
             description: ta.value,
             comments: ta.value,
             evidence: ta.value,
             urls: pUrls,
-            date: a.date || "",
-            cloudflare: {
+            date: a.date || ""
+          };
+          if (isGuideUrl) {
+            extras.cloudflare = {
               urls: pUrls,
               comments: ta.value,
               evidence: ta.value,
               category: a.bucket === "fraud" ? "phishing" : "general",
               domain: ""
-            }
-          })({});
+            };
+          }
+          // v1.0.96 (RC01): a caller-supplied guide
+          // payload (aws / godaddy / nameabuse) rides
+          // the stash under its own key — before this,
+          // those doors opened their forms with no
+          // case stashed and the guides stood down.
+          if (guideExtra) {
+            Object.keys(guideExtra).forEach(function (k) {
+              extras[k] = guideExtra[k];
+            });
+          }
+          stashThenOpen(url, function () {}, null, extras)({});
         } else {
           window.open(url, "_blank", "noopener");
         }
@@ -4981,8 +5100,10 @@
     // 1.0.94 (port of the original extension's 1.0.89-RC05/
     // RC06 door): the payload Registrar leg's Porkbun
     // button. The shared payloadCopyOpen is copy-and-
-    // open with no stash — a CleanDNS form opened from
-    // there would give the guide nothing to read. This
+    // open; its stash carries only the generic fields
+    // (plus a caller-supplied guide payload since
+    // v1.0.96 RC01) — a CleanDNS form opened from there
+    // would give the guide nothing to read. This
     // door keeps the copy exactly, then opens the form
     // through stashThenOpen with the cleandns payload
     // riding, so the write lands before the tab. The
@@ -5129,6 +5250,35 @@
       wrap.appendChild(h("p", { "class": "sf-payload-domain" },
         h("b", null, pd.domain)));
       viaNodes.forEach(function (n) { wrap.appendChild(n); });
+      // v1.0.96 (RC01): the brand-tracker stand-down —
+      // when the row's links ride a first-party brand
+      // tracker (the lib's brandTrackerForUrls: the
+      // brand's own email-tracking domain, abused as a
+      // click wrapper), the registrar and host takedown
+      // legs below do not render: the tracker is the
+      // brand's real infrastructure, not the operation's,
+      // and a takedown aimed at it would hit the wrong
+      // target. One plain note stands in their place.
+      // The Netcraft leg still renders — it is a report
+      // about the payload, not a takedown of the
+      // tracker.
+      var trackerHit = SA.brandTrackerForUrls
+        ? SA.brandTrackerForUrls(pd.urls && pd.urls.length
+            ? pd.urls : (pd.url ? [pd.url] : []))
+        : null;
+      if (trackerHit) {
+        wrap.appendChild(h("p", { "class": "sf-note" },
+          "This is " + trackerHit.brand + "\u2019s own " +
+          "email-tracking domain \u2014 the message\u2019s " +
+          "link passes through the brand\u2019s tracker " +
+          "as a click wrapper on its way to the payload. " +
+          "The tracker is the brand\u2019s real " +
+          "infrastructure, not part of the operation, so " +
+          "no registrar or host complaint was prepared " +
+          "against it. The working lanes for this " +
+          "message are the sender-host complaint above " +
+          "and Netcraft."));
+      }
       // --- the platform leg (v1.0.96) ---
       // A platform row (lib platformForHost marked it in
       // the trace) renders INSTEAD of the registrar leg:
@@ -5145,9 +5295,10 @@
       // for platforms with no form lane in the codebase.
       // The host leg below still renders — minus a second
       // copy of a form lane this block already surfaced.
-      if (pd.platform) {
+      if (pd.platform && !trackerHit) {
         var plat = pd.platform;
-        wrap.appendChild(h("b", null, "Platform"));
+        wrap.appendChild(h("b", null,
+          pd.domain + " \u2014 Platform"));
         wrap.appendChild(h("p", { "class": "sf-note" },
           "Platform domain \u2014 this link is a tenant " +
           plat.tenant + " on " + plat.name + ". The " +
@@ -5188,7 +5339,12 @@
             " abuse form");
           var pBtn = h("button", { "class": "sf-btn-blue",
             "type": "button" }, pBtnLabel);
-          payloadCopyOpen(pBtn, pBtnLabel, pTa, pHint.url);
+          // v1.0.96 (RC01): an AWS platform door stashes
+          // the AWS guide payload, like the mail kit —
+          // without it the form guide found no case.
+          payloadCopyOpen(pBtn, pBtnLabel, pTa, pHint.url,
+            pHint === HYPER_FORM_HINTS.aws
+              ? payloadAwsGuideExtra() : null);
           wrap.appendChild(
             h("div", { "class": "sf-actions" }, pBtn));
         } else {
@@ -5202,8 +5358,9 @@
       // --- the registrar leg ---
       var ri = pd.registrarInfo;
       if (ri && (ri.registrar || ri.registered ||
-                 ri.registrarAbuse)) {
-        wrap.appendChild(h("b", null, "Registrar"));
+                 ri.registrarAbuse) && !trackerHit) {
+        wrap.appendChild(h("b", null,
+          pd.domain + " \u2014 Registrar"));
         if (ri.freshness && ri.freshness.fresh) {
           var phrase = ri.freshness.daysBefore === 0
             ? "the same day this email arrived"
@@ -5294,7 +5451,45 @@
             payloadCdCopyOpen(rBtn, rBtnLabel, rta,
               cdPayload, lane);
           } else {
-            payloadCopyOpen(rBtn, rBtnLabel, rta, lane.url);
+            // v1.0.96 (RC01): the guide-backed registrar
+            // kits stash their guide payloads from this
+            // door too — the sender Registrar kit has
+            // stashed them since v1.0.78 (GoDaddy) /
+            // v1.0.82 (the nameabuse kits), but the
+            // payload row's button is a separate door
+            // and never did, so a form opened from a
+            // payload row left its guide with no case.
+            // The payloads are the sender kit's shapes,
+            // with the row's own domain as the reported
+            // domain. Kits with no guide (newfold, enom,
+            // alibaba, julyname) keep the plain
+            // copy-and-open, exactly as before.
+            var rGuideExtra = null;
+            if (lane.kit === "godaddy") {
+              rGuideExtra = { godaddy: {
+                brand: SA.buildFormFieldEvidence
+                  ? SA.buildFormFieldEvidence(a, "brand") || ""
+                  : "",
+                domain: pd.domain || "",
+                description: SA.buildFormFieldEvidence
+                  ? SA.buildFormFieldEvidence(a,
+                      "registrarDescription") || ""
+                  : ""
+              } };
+            } else if (lane.kit === "brandfocus" ||
+                       lane.kit === "wanshang") {
+              rGuideExtra = { nameabuse: {
+                kit: lane.kit,
+                label: lane.label,
+                domain: pd.domain || "",
+                description: SA.buildFormFieldEvidence
+                  ? SA.buildFormFieldEvidence(a,
+                      "registrarDescription") || ""
+                  : ""
+              } };
+            }
+            payloadCopyOpen(rBtn, rBtnLabel, rta, lane.url,
+              rGuideExtra);
           }
           wrap.appendChild(
             h("div", { "class": "sf-actions" }, rBtn));
@@ -5322,7 +5517,7 @@
       // in the trace); shielded records produce no
       // findings by construction.
       if (pd.registrarInfo && pd.registrarInfo.registrant &&
-          SA.whoisInaccuracyFindings) {
+          SA.whoisInaccuracyFindings && !trackerHit) {
         var pdFindings = SA.whoisInaccuracyFindings(
           pd.registrarInfo, pd.registrantEmailMx);
         if (pdFindings.length) {
@@ -5332,7 +5527,13 @@
         }
       }
       // --- the host leg ---
-      wrap.appendChild(h("b", null, "Host"));
+      // v1.0.96 (RC01): the whole leg stands down on a
+      // brand-tracker row (see the stand-down note
+      // above); the guard wraps the leg without
+      // reindenting it.
+      if (!trackerHit) {
+      wrap.appendChild(h("b", null,
+        pd.domain + " \u2014 Host"));
       // v1.0.96: a platform row whose host lane is the
       // SAME desk the platform block above just surfaced
       // (the host trace's form lane equals the platform's
@@ -5422,7 +5623,14 @@
             " abuse form");
           var hBtn = h("button", { "class": "sf-btn-blue",
             "type": "button" }, hBtnLabel);
-          payloadCopyOpen(hBtn, hBtnLabel, hta, hint.url);
+          // v1.0.96 (RC01): an AWS host door stashes the
+          // AWS guide payload — this is the door the
+          // owner's 1.0.95 live test used (a payload
+          // domain hosted on CloudFront): the form
+          // opened, the guide found no case.
+          payloadCopyOpen(hBtn, hBtnLabel, hta, hint.url,
+            hint === HYPER_FORM_HINTS.aws
+              ? payloadAwsGuideExtra() : null);
           wrap.appendChild(
             h("div", { "class": "sf-actions" }, hBtn));
         } else if (pd.hostComplaint) {
@@ -5439,6 +5647,7 @@
           "This domain does not resolve to a website " +
           "\u2014 there is no host to report."));
       }
+      } // end of the host leg (brand-tracker guard)
       // --- the Netcraft leg (RC12) ---
       // Gating mirrors the row's registrar/host lanes:
       // never on furniture-only / covered-by-sender /
@@ -5490,7 +5699,8 @@
           SA.buildPayloadNetcraftEvidence
           ? SA.buildPayloadNetcraftEvidence(a, ncPd) : null;
         if (ncEvidence) {
-          wrap.appendChild(h("b", null, "Netcraft"));
+          wrap.appendChild(h("b", null,
+            pd.domain + " \u2014 Netcraft"));
           wrap.appendChild(h("p", { "class": "sf-note" },
             "Netcraft blocks reported phish in browser " +
             "and antivirus feeds and pursues the takedown " +
@@ -7003,13 +7213,18 @@
         var parsedU = new URL(u, "https://localhost");
         var p = parsedU.searchParams, body = p.get("body") || "";
         if (lastCopied && (!body || body.indexOf("[truncated") !== -1 || lastCopied.length > body.length + 40)) body = lastCopied;
-        tbApi.runtime.sendMessage({ kind: "tb_compose", to: p.get("to") || "", cc: p.get("cc") || "", bcc: p.get("bcc") || "", subject: p.get("su") || "", body: body });
-        return null;
+        // v1.0.96 (RC01): the sendMessage promise is
+        // RETURNED for compose opens — it resolves when
+        // the background's beginNew returns, which is
+        // the only honest "the compose filled" signal a
+        // caller can wait on (a big body can take a
+        // minute or more). Callers that don't wait are
+        // unaffected.
+        return tbApi.runtime.sendMessage({ kind: "tb_compose", to: p.get("to") || "", cc: p.get("cc") || "", bcc: p.get("bcc") || "", subject: p.get("su") || "", body: body });
       }
       if (u.indexOf("mailto:") === 0) {
         var m = new URL(u);
-        tbApi.runtime.sendMessage({ kind: "tb_compose", to: decodeURIComponent(m.pathname || ""), subject: m.searchParams.get("subject") || "", body: m.searchParams.get("body") || lastCopied || "" });
-        return null;
+        return tbApi.runtime.sendMessage({ kind: "tb_compose", to: decodeURIComponent(m.pathname || ""), subject: m.searchParams.get("subject") || "", body: m.searchParams.get("body") || lastCopied || "" });
       }
     } catch (e) {}
     tbApi.runtime.sendMessage({ kind: "tb_open_url", url: u });
