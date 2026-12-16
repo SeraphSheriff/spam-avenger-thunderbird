@@ -57,7 +57,7 @@
   // and version. The version beside it is SF_VERSION —
   // read from the manifest at runtime, never hardcoded,
   // so the two can never disagree about the build number.
-  var SA_BUILD_LABEL = "RC4.96";
+  var SA_BUILD_LABEL = "RC5.96";
 
   // The header's full text, composed from the build
   // label and the running version (v1.0.94, the queued
@@ -5305,6 +5305,32 @@
         return null;
       }
       viaNodes.forEach(function (n) { wrap.appendChild(n); });
+      // v1.0.96 (RC05): the role line — what this domain
+      // IS to this message, in the lib's factual label
+      // (SA.payloadDomainRole: hosts the linked file /
+      // the wrapped link lands here / redirects lead
+      // here / redirect hop / linked in this message).
+      // Until now every payload row read identically —
+      // a flat stream of Registrar/Host lanes — and the
+      // owner could not tell a lure host from a plain
+      // linked page. Exactly ONE line per row, placed
+      // by placeRoleLine() directly under the row's
+      // FIRST lane heading (the platform, registrar and
+      // host heading appends below each call it; the
+      // first call wins, later lanes carry none). Plain
+      // text in its own class, never an sf-note: the
+      // note boxes float between buttons and read as
+      // belonging to either (the RC04 removals); this
+      // line's owner is the heading directly above it.
+      var roleText = SA.payloadDomainRole
+        ? SA.payloadDomainRole(a, pd) : null;
+      var rolePlaced = false;
+      function placeRoleLine() {
+        if (rolePlaced || !roleText) return;
+        rolePlaced = true;
+        wrap.appendChild(h("p", { "class": "sf-role" },
+          roleText));
+      }
       // --- the platform leg (v1.0.96) ---
       // A platform row (lib platformForHost marked it in
       // the trace) renders INSTEAD of the registrar leg:
@@ -5325,6 +5351,7 @@
         var plat = pd.platform;
         wrap.appendChild(h("b", null,
           pd.domain + " \u2014 Platform"));
+        placeRoleLine();
         wrap.appendChild(h("p", { "class": "sf-note" },
           "Platform domain \u2014 this link is a tenant " +
           plat.tenant + " on " + plat.name + ". The " +
@@ -5387,6 +5414,7 @@
                  ri.registrarAbuse) && !dressingHit) {
         wrap.appendChild(h("b", null,
           pd.domain + " \u2014 Registrar"));
+        placeRoleLine();
         if (ri.freshness && ri.freshness.fresh) {
           var phrase = ri.freshness.daysBefore === 0
             ? "the same day this email arrived"
@@ -5577,6 +5605,7 @@
       if (!dressingHit) {
       wrap.appendChild(h("b", null,
         pd.domain + " \u2014 Host"));
+      placeRoleLine();
       // v1.0.96: a platform row whose host lane is the
       // SAME desk the platform block above just surfaced
       // (the host trace's form lane equals the platform's

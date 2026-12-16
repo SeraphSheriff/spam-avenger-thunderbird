@@ -132,6 +132,15 @@
   margin-top: 10px;
   padding-top: 10px;
 }
+/* v1.0.96 (RC05): the payload role line — what the row's
+   domain is to the message (hosts the linked file, the
+   wrapped link lands here, a redirect hop, a plain
+   link). Plain text directly under the row's first lane
+   heading: no background, no box — the sf-note styling
+   is exactly what this must not look like. */
+#spam-avenger-panel .sf-role {
+  margin: 4px 0 2px;
+}
 #spam-avenger-panel .sf-payload-domain {
   font-size: 13px;
   margin: 0 0 4px;
