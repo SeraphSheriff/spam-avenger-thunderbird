@@ -57,7 +57,7 @@
   // and version. The version beside it is SF_VERSION —
   // read from the manifest at runtime, never hardcoded,
   // so the two can never disagree about the build number.
-  var SA_BUILD_LABEL = "RC3.96";
+  var SA_BUILD_LABEL = "RC4.96";
 
   // The header's full text, composed from the build
   // label and the running version (v1.0.94, the queued
@@ -5609,10 +5609,11 @@
           "report above \u2014 one desk, one report; the " +
           "form kit above covers it."));
       } else if (pd.hostCloudflare) {
-        wrap.appendChild(h("p", { "class": "sf-note" },
-          "Cloudflare hides the real host, so this goes " +
-          "through their form, which forwards it to the " +
-          "host and the site operator."));
+        // v1.0.96 (RC04): no note here — the "Cloudflare
+        // hides the real host" line floated between the
+        // lane above's button and this lane's button, so
+        // its owner was ambiguous; the owner called it
+        // unnecessary. The button below is the lane.
         var cfEvidence = SA.buildPayloadCloudflareEvidence
           ? (SA.buildPayloadCloudflareEvidence(a, pd) || "")
           : "";
@@ -5893,10 +5894,10 @@
           walkBtn.disabled = false;
         });
       });
-      w.appendChild(h("p", { "class": "sf-note" },
-        "Follows each link's redirects to find the real " +
-        "destination, and traces any new domain it finds. " +
-        "Pings the site's server."));
+      // v1.0.96 (RC04): no explainer box above the walk
+      // button — it read as belonging to the button above
+      // it. The button's label and the result line below
+      // it say what the walk does and did.
       w.appendChild(h("div", { "class": "sf-actions" }, walkBtn));
       w.appendChild(walkStatus);
       sec.panel.appendChild(w);
