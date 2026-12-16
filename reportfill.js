@@ -1952,14 +1952,26 @@
    *     claimedCompany is the fallback when a payload
    *     lacks one. A bare-address From names nobody:
    *     null, "nobrand".
-   *   urls: the message's links one per line, with the
-   *     reported domain riding on its own line when no
-   *     link already names it (godaddyUrlText). No links
-   *     and no domain: null, "nolinks".
-   *   description: the payload's registrarDescription
-   *     text. No payload, no fill: null, "nodesc" — the
-   *     guide points at the panel's copy box rather than
-   *     substituting another lane's narrative.
+   *   urls: v1.0.96 (RC02) narrowed this to the ONE
+   *     reported address: the lane's own URL (the payload
+   *     row's URL, stashed as the payload's url slice),
+   *     or the reported domain itself when the lane
+   *     carries no URL (the sender lane reports its
+   *     domain). The pre-RC02 text — every link in the
+   *     message, one per line — filled the box with
+   *     dressing links (the LinkedIn page, the Teams
+   *     links, the wrappers) that are not the reported
+   *     item; the owner's ruling is that the box carries
+   *     only the bad actor being reported. Neither a URL
+   *     nor a domain: null, "nolinks".
+   *   description: the payload's report text PLUS the
+   *     message's complete link list, appended under a
+   *     "Links in the message:" heading (the links not
+   *     already in the text). The full list is evidence
+   *     and belongs here, in the Description of Issue —
+   *     not in the URL box. A payload with no report
+   *     text still yields the link list on its own; no
+   *     text and no links: null, "nodesc".
    * The mobile checkbox and the country select are not
    * in the plan at all: the filler leaves them exactly
    * as the form presents them (the v1.0.77 walk's
@@ -1973,33 +1985,19 @@
    * form wouldn't keep the value), "notfound" (no such
    * box on the page), or "skipped" (the plan had
    * nothing for it). */
+  // v1.0.96 (RC02): the URL box's text is the reported
+  // lane's own address and nothing else — the payload's
+  // url slice (the payload row's URL) when the lane
+  // stashed one, else the reported domain the lane is
+  // about. The message's other links are evidence for
+  // the description (see godaddyPlan), never for this
+  // box.
   function godaddyUrlText(stash) {
     var payload = (stash && stash.godaddy) || {};
-    var domain = String(payload.domain || "")
+    var url = String(payload.url || "").trim();
+    if (url) return url;
+    return String(payload.domain || "")
       .replace(/\s+/g, "").toLowerCase();
-    var lines = [];
-    var urls = (stash && stash.urls) || [];
-    for (var i = 0; i < urls.length && lines.length < 10;
-         i++) {
-      var u = String(urls[i] || "").trim();
-      if (u) lines.push(u);
-    }
-    if (domain) {
-      var named = false;
-      for (var j = 0; j < lines.length; j++) {
-        var host = lines[j].replace(/^https?:\/\//i, "")
-          .split(/[\/?#]/)[0].toLowerCase();
-        if (host === domain ||
-            host.slice(-(domain.length + 1)) ===
-              "." + domain ||
-            lines[j].toLowerCase() === domain) {
-          named = true;
-          break;
-        }
-      }
-      if (!named) lines.push(domain);
-    }
-    return lines.join("\n");
   }
   function godaddyPlan(stash, reporterEmail) {
     var payload = (stash && stash.godaddy) || {};
@@ -2018,7 +2016,24 @@
     var urlText = godaddyUrlText(stash || {});
     plan.urls = { value: urlText || null, why: null };
     if (!plan.urls.value) plan.urls.why = "nolinks";
+    // v1.0.96 (RC02): the description is the report text
+    // plus the message's complete link list. The list
+    // is composed here, in the plan, from the stash's
+    // own urls — every lane that stashes a godaddy
+    // payload gets the same complete evidence without
+    // each door having to build it. Links already in
+    // the report text are not repeated.
     var desc = String(payload.description || "").trim();
+    var allUrls = ((stash && stash.urls) || [])
+      .map(function (u) { return String(u || "").trim(); })
+      .filter(function (u) { return !!u; });
+    var missing = allUrls.filter(function (u) {
+      return desc.indexOf(u) === -1;
+    });
+    if (missing.length) {
+      desc = (desc ? desc + "\n\n" : "") +
+        "Links in the message:\n" + missing.join("\n");
+    }
     plan.description = { value: desc || null, why: null };
     if (!plan.description.value) {
       plan.description.why = "nodesc";
@@ -2029,7 +2044,7 @@
     var NAMES = {
       email: "your email address",
       brand: "the impersonated brand",
-      urls: "the links",
+      urls: "the reported URL",
       description: "the description"
     };
     var ORDER = ["email", "brand", "urls", "description"];
@@ -2075,12 +2090,13 @@
             "message claimed no company name, so it's " +
             "yours to fill from the message.");
         } else if (k === "urls") {
-          notes.push("The link box is empty \u2014 this " +
-            "message carried no links I could find.");
+          notes.push("The URL box is empty \u2014 this " +
+            "lane named no reported URL or domain.");
         } else if (k === "description") {
           notes.push("The description box is empty " +
-            "\u2014 the report text is in the copy box " +
-            "in the Thunderbird panel.");
+            "\u2014 this lane prepared no report text, " +
+            "and the message carried no links to put " +
+            "in it.");
         }
       } else if (o === "notfound") {
         notes.push("I couldn't find the " + bare(k) +
@@ -2602,15 +2618,16 @@
   // — it is in the guide from the moment the pane opens,
   // before any pick attempt resolves.
   var AWS_GUIDE_LINES = [
-    "First step on this form: select AWS, then Next.",
+    "First step on this form: Spam Avenger selects " +
+      "AWS for you — then click Next.",
     "Spam Avenger fills in the report details for you " +
       "on the form's details step.",
     "The intro page's sign-in button is for AWS " +
       "customers — the abuse report wizard below it is " +
       "the anonymous path.",
-    "On the details step: AWS stays picked, Category " +
-      "is Email, and the abuse type is the spam / " +
-      "phishing option.",
+    "On the details step: AWS stays picked, Spam " +
+      "Avenger sets Category to Email, and picks the " +
+      "spam / phishing abuse type.",
     "The big box takes the complete email header and " +
       "body — Spam Avenger pastes it in.",
     "A later step asks for your own name and email — " +
@@ -5163,27 +5180,45 @@
   // outside the shared helpers' reach, so a value of
   // "AWS" / "Amazon.com" counts too. Either side can
   // be null when the current step doesn't carry it.
+  // v1.0.96 (RC02): NO visibility gate on the inputs.
+  // The RC01 live test stood on the form with the pair
+  // on screen and the pass never fired: the wizard's
+  // radio inputs sit inside their cards in a state the
+  // old gate (the input or its parent "visible" by the
+  // shared helper) read as invisible, so both sides
+  // came back null and the step silently did nothing.
+  // A radio matched by its label or value IS the
+  // wizard's radio, seen or not — the pick verifies
+  // against the input's checked state afterwards, so a
+  // wrong candidate can never be claimed as a pick.
+  // When several inputs match a side, a visible one is
+  // preferred (the live card over a stale duplicate).
   function awsFindRadioPair() {
     var pair = { aws: null, amazon: null };
+    var spare = { aws: null, amazon: null };
     var inputs = document.querySelectorAll(
       "input[type='radio']");
     for (var i = 0; i < inputs.length; i++) {
       var el = inputs[i];
-      if (!isVisible(el) && !isVisible(el.parentElement)) {
-        continue;
-      }
       var lab = nameabuseNormText(controlLabel(el))
         .toLowerCase();
       var val = String(el.value || "").trim()
         .toLowerCase();
-      if (!pair.aws && (lab === "aws" || val === "aws")) {
-        pair.aws = el;
-      } else if (!pair.amazon &&
-          (lab === "amazon.com" || lab === "amazon" ||
-           val === "amazon.com" || val === "amazon")) {
-        pair.amazon = el;
+      var side = null;
+      if (lab === "aws" || val === "aws") side = "aws";
+      else if (lab === "amazon.com" || lab === "amazon" ||
+          val === "amazon.com" || val === "amazon") {
+        side = "amazon";
+      }
+      if (!side || pair[side]) continue;
+      if (isVisible(el) || isVisible(el.parentElement)) {
+        pair[side] = el;
+      } else if (!spare[side]) {
+        spare[side] = el;
       }
     }
+    if (!pair.aws) pair.aws = spare.aws;
+    if (!pair.amazon) pair.amazon = spare.amazon;
     return pair;
   }
 
@@ -5821,7 +5856,23 @@
         }
         return;
       }
-      // waiting: fire only when the control is present.
+      // waiting: fire only when the control is present
+      // AND the wizard has moved past its first step.
+      // v1.0.96 (RC02): the form is one progressively
+      // revealed page, and a Category-shaped control can
+      // be findable while the AWS/Amazon.com cards still
+      // stand unpicked — the RC01 live test's pane
+      // announced "couldn't pick Category" over a form
+      // whose radio was never set, because this stage
+      // fired on step 1. While the radio group stands
+      // with AWS unpicked and the details fields are not
+      // up, the category stage waits: the radio stage
+      // owns the pane, and Category's turn comes when
+      // the step does.
+      var pairNow = awsFindRadioPair();
+      var radioPending = !!(pairNow.aws || pairNow.amazon) &&
+        !(pairNow.aws && pairNow.aws.checked);
+      if (radioPending && !awsDetailsPresent()) return;
       if (!awsFindField("category")) return;
       catState = "working";
       awsPickSelect("category", /category/i,
@@ -5931,8 +5982,13 @@
         outcomes.resource = "already";
         afterPicks();
       } else {
-        try { radio.click(); } catch (e) {}
-        outcomes.resource = radio.checked
+        // v1.0.96 (RC02): the verified picker (input
+        // click, then the card click, success claimed
+        // only when the input reads checked) — the same
+        // machinery the radio stage uses. A bare click
+        // here could report "filled" for a pick the
+        // framework never took.
+        outcomes.resource = awsTryPickRadio(radio)
           ? "filled" : "failed";
         afterPicks();
       }

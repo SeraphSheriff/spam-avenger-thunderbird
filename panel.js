@@ -57,7 +57,7 @@
   // and version. The version beside it is SF_VERSION —
   // read from the manifest at runtime, never hardcoded,
   // so the two can never disagree about the build number.
-  var SA_BUILD_LABEL = "RC1.96";
+  var SA_BUILD_LABEL = "RC2.96";
 
   // The header's full text, composed from the build
   // label and the running version (v1.0.94, the queued
@@ -1132,7 +1132,7 @@
           ? String(a.registrarInfo.registrarAbuse || "") : "";
       case "ftc": return "ReportFraud.ftc.gov (FTC)";
       case "sb": return "Google Safe Browsing";
-      case "fwd": return "reportphishing@apwg.org + contact@cisa.dhs.gov + scam@netcraft.com";
+      case "fwd": return "reportphishing@apwg.org + contact@cisa.dhs.gov";
       case "google": return "Google (Report phishing)";
       case "pid": return "the company (data-deletion demand)";
       default: return "";
@@ -1434,10 +1434,14 @@
 
 
   // Forward-to addresses for phishing intake (industry + government).
-  var SF_FWD_TO = ["reportphishing@apwg.org", "contact@cisa.dhs.gov",
-    "scam@netcraft.com"];
+  // v1.0.96 (RC02): scam@netcraft.com came off this list under the
+  // owner's Netcraft ruling — Netcraft is included in nothing now
+  // unless the URL being reported is an IPFS-type URL, and this
+  // forward is not one. The IPFS payload lane's Netcraft form
+  // button is the one Netcraft surface left.
+  var SF_FWD_TO = ["reportphishing@apwg.org", "contact@cisa.dhs.gov"];
 
-  // Opens a Thunderbird compose addressed to the APWG + CISA + Netcraft
+  // Opens a Thunderbird compose addressed to the APWG + CISA
   // intake desks, with the full raw source inline. The user reviews
   // the forward and hits Send themselves. Updates the panel button directly.
   function tbForwardPhish() {
@@ -1466,7 +1470,7 @@
       body: "Forwarding phishing email with full RFC 822 headers and raw source inline below.\n\nOrigin IP: " + (a.ip || a.originIp || "unknown") + "\n\n---------- Forwarded message (full RFC 822 source) ----------\n" + cleanRaw
     }).then(function () {
       recordLaunched("fwd");
-      if (rb) { saBadgeOnElement(rb, "fwd", Date.now(), false); setLabel("Forward addressed — review and hit Send"); setTimeout(function () { setLabel("Forward phish to APWG + CISA + Netcraft"); }, 12000); }
+      if (rb) { saBadgeOnElement(rb, "fwd", Date.now(), false); setLabel("Forward addressed — review and hit Send"); setTimeout(function () { setLabel("Forward phish to APWG + CISA"); }, 12000); }
     }).catch(function () {
       setLabel("The compose didn\u2019t open \u2014 " +
         "click to try again");
@@ -5252,32 +5256,61 @@
       viaNodes.forEach(function (n) { wrap.appendChild(n); });
       // v1.0.96 (RC01): the brand-tracker stand-down —
       // when the row's links ride a first-party brand
-      // tracker (the lib's brandTrackerForUrls: the
-      // brand's own email-tracking domain, abused as a
-      // click wrapper), the registrar and host takedown
-      // legs below do not render: the tracker is the
-      // brand's real infrastructure, not the operation's,
-      // and a takedown aimed at it would hit the wrong
-      // target. One plain note stands in their place.
-      // The Netcraft leg still renders — it is a report
-      // about the payload, not a takedown of the
-      // tracker.
-      var trackerHit = SA.brandTrackerForUrls
-        ? SA.brandTrackerForUrls(pd.urls && pd.urls.length
+      // tracker (the brand's own email-tracking domain,
+      // abused as a click wrapper), the registrar and
+      // host takedown legs below do not render.
+      // v1.0.96 (RC02): the stand-down is the general
+      // DRESSING rule now (the lib's dressingForUrls):
+      // a payload domain the phish merely links through
+      // or at — a brand tracker, a link-protection
+      // wrapper (Trend Micro's urlprotect), or a major
+      // platform's page (LinkedIn, Facebook) — is not
+      // the host of the phish and did not send the spam,
+      // so the Registrar, Host, Platform and WHOIS legs
+      // do not render for it. One plain note stands in
+      // their place, naming what the domain actually is
+      // and pointing at the working lanes: the
+      // sender-host complaint and the real landing
+      // domain's lanes.
+      var dressingHit = SA.dressingForUrls
+        ? SA.dressingForUrls(pd.urls && pd.urls.length
             ? pd.urls : (pd.url ? [pd.url] : []))
-        : null;
-      if (trackerHit) {
+        : (SA.brandTrackerForUrls
+            ? (function () {
+                var th = SA.brandTrackerForUrls(
+                  pd.urls && pd.urls.length
+                    ? pd.urls : (pd.url ? [pd.url] : []));
+                return th ? { name: th.brand, kind: "tracker",
+                              host: th.host } : null;
+              })()
+            : null);
+      if (dressingHit) {
+        var dressWhat =
+          dressingHit.kind === "tracker"
+            ? "This is " + dressingHit.name + "\u2019s own " +
+              "email-tracking domain \u2014 the message\u2019s " +
+              "link passes through the tracker as a click " +
+              "wrapper on its way to the payload. The " +
+              "tracker is " + dressingHit.name + "\u2019s real " +
+              "infrastructure, not the host of this phish"
+            : dressingHit.kind === "wrapper"
+            ? "This is a link-protection wrapper run by " +
+              dressingHit.name + " \u2014 the message\u2019s " +
+              "link passes through it on its way to the " +
+              "real destination. The wrapper is " +
+              dressingHit.name + "\u2019s real infrastructure, " +
+              "not the host of this phish"
+            : "This link goes to a page on " +
+              dressingHit.name + " \u2014 a major platform " +
+              "the message links at for dressing. " +
+              dressingHit.name + " is not the host of " +
+              "this phish";
         wrap.appendChild(h("p", { "class": "sf-note" },
-          "This is " + trackerHit.brand + "\u2019s own " +
-          "email-tracking domain \u2014 the message\u2019s " +
-          "link passes through the brand\u2019s tracker " +
-          "as a click wrapper on its way to the payload. " +
-          "The tracker is the brand\u2019s real " +
-          "infrastructure, not part of the operation, so " +
-          "no registrar or host complaint was prepared " +
-          "against it. The working lanes for this " +
-          "message are the sender-host complaint above " +
-          "and Netcraft."));
+          dressWhat + ", so no registrar or host " +
+          "complaint was prepared against it. The " +
+          "working lanes for this message are the " +
+          "sender-host complaint above and the lanes " +
+          "of the domain the link actually lands on."));
       }
       // --- the platform leg (v1.0.96) ---
       // A platform row (lib platformForHost marked it in
@@ -5295,10 +5328,9 @@
       // for platforms with no form lane in the codebase.
       // The host leg below still renders — minus a second
       // copy of a form lane this block already surfaced.
-      if (pd.platform && !trackerHit) {
+      if (pd.platform && !dressingHit) {
         var plat = pd.platform;
-        wrap.appendChild(h("b", null,
-          pd.domain + " \u2014 Platform"));
+        wrap.appendChild(h("b", null, "Platform"));
         wrap.appendChild(h("p", { "class": "sf-note" },
           "Platform domain \u2014 this link is a tenant " +
           plat.tenant + " on " + plat.name + ". The " +
@@ -5358,9 +5390,8 @@
       // --- the registrar leg ---
       var ri = pd.registrarInfo;
       if (ri && (ri.registrar || ri.registered ||
-                 ri.registrarAbuse) && !trackerHit) {
-        wrap.appendChild(h("b", null,
-          pd.domain + " \u2014 Registrar"));
+                 ri.registrarAbuse) && !dressingHit) {
+        wrap.appendChild(h("b", null, "Registrar"));
         if (ri.freshness && ri.freshness.fresh) {
           var phrase = ri.freshness.daysBefore === 0
             ? "the same day this email arrived"
@@ -5466,15 +5497,30 @@
             // copy-and-open, exactly as before.
             var rGuideExtra = null;
             if (lane.kit === "godaddy") {
+              // v1.0.96 (RC02): the payload carries the
+              // lane's own reported URL (this row's URL —
+              // the one address the form's URL box takes
+              // now) and the row's own registrar evidence
+              // as the description base. RC01 stashed the
+              // sender-frame registrarDescription here,
+              // which is the wrong frame for a payload row
+              // and came back empty whenever the sender
+              // had no form lane of its own — the live
+              // test's empty Description box. The guide
+              // appends the message's full link list to
+              // the description itself (see godaddyPlan).
               rGuideExtra = { godaddy: {
                 brand: SA.buildFormFieldEvidence
                   ? SA.buildFormFieldEvidence(a, "brand") || ""
                   : "",
                 domain: pd.domain || "",
-                description: SA.buildFormFieldEvidence
-                  ? SA.buildFormFieldEvidence(a,
-                      "registrarDescription") || ""
-                  : ""
+                url: pd.url || "",
+                description: pd.registrarShortEvidence ||
+                  pd.registrarFormEvidence ||
+                  (SA.buildFormFieldEvidence
+                    ? SA.buildFormFieldEvidence(a,
+                        "registrarDescription") || ""
+                    : "")
               } };
             } else if (lane.kit === "brandfocus" ||
                        lane.kit === "wanshang") {
@@ -5517,7 +5563,7 @@
       // in the trace); shielded records produce no
       // findings by construction.
       if (pd.registrarInfo && pd.registrarInfo.registrant &&
-          SA.whoisInaccuracyFindings && !trackerHit) {
+          SA.whoisInaccuracyFindings && !dressingHit) {
         var pdFindings = SA.whoisInaccuracyFindings(
           pd.registrarInfo, pd.registrantEmailMx);
         if (pdFindings.length) {
@@ -5530,10 +5576,11 @@
       // v1.0.96 (RC01): the whole leg stands down on a
       // brand-tracker row (see the stand-down note
       // above); the guard wraps the leg without
-      // reindenting it.
-      if (!trackerHit) {
-      wrap.appendChild(h("b", null,
-        pd.domain + " \u2014 Host"));
+      // reindenting it. v1.0.96 (RC02): the guard is
+      // the dressing rule now — tracker, wrapper and
+      // platform rows all stand the leg down.
+      if (!dressingHit) {
+      wrap.appendChild(h("b", null, "Host"));
       // v1.0.96: a platform row whose host lane is the
       // SAME desk the platform block above just surfaced
       // (the host trace's form lane equals the platform's
@@ -5647,7 +5694,7 @@
           "This domain does not resolve to a website " +
           "\u2014 there is no host to report."));
       }
-      } // end of the host leg (brand-tracker guard)
+      } // end of the host leg (dressing guard)
       // --- the Netcraft leg (RC12) ---
       // Gating mirrors the row's registrar/host lanes:
       // never on furniture-only / covered-by-sender /
@@ -5659,27 +5706,35 @@
       // the built evidence string. RC16: the button
       // carries the \u2713 + time chip under
       // "<domain>|netcraft".
+      // v1.0.96 (RC02): the owner's ruling, verbatim —
+      // "Netcraft shouldn't be included in anything
+      // unless it's that one specific IPFS type URL."
+      // The leg now surfaces ONLY when the gate finds an
+      // IPFS route for this row (the 1.0.95 gate's
+      // ipfsUrl: in the row's own URLs, its redirect
+      // chain, or the probed landing's links — and the
+      // submitted URL is that IPFS URL). The pre-RC02
+      // legacy fallback (the leg rendering whenever no
+      // probe had inspected the landing) and the
+      // collapsed "no IPFS route found" note are both
+      // gone: a non-IPFS row carries no Netcraft surface
+      // at all.
       var ncLead = SA.primaryLink ? SA.primaryLink(a) : null;
       var ncBase = !pd.furnitureOnly && !!pd.url &&
         !(pd.bystander &&
           (pd.urls || []).indexOf(ncLead) === -1);
       if (ncBase) {
         // v1.0.95: the IPFS gate
-        // (thunderbird-netcraft-ipfs-gate-queued.md).
-        // The leg surfaces only when an IPFS route is
-        // found — in the row's own URLs (string work,
-        // always available) or in the lane-gating
-        // probe's landing for the row carrying the
-        // primary link (final URL + page text, stashed
-        // on a.laneGate by runLaneGating). A probe that
-        // actually inspected the landing and found no
-        // IPFS route replaces the leg with a collapsed
-        // note saying why; when nothing was inspected
-        // (lookups off, or a row the probe never
-        // visited), the leg behaves exactly as before —
-        // the panel never claims a check that did not
-        // run. When the IPFS URL is the payload, the
-        // submitted evidence carries THAT URL.
+        // (thunderbird-netcraft-ipfs-gate-queued.md),
+        // narrowed by the RC02 ruling above: the verdict
+        // still reads the row's own URLs (string work,
+        // always available) and the lane-gating probe's
+        // landing for the row carrying the primary link
+        // (final URL + page text, stashed on a.laneGate
+        // by runLaneGating) — but only an ipfsUrl verdict
+        // surfaces the leg now. When the IPFS URL is the
+        // payload, the submitted evidence carries THAT
+        // URL.
         var ncFacts = null;
         if (a.laneGate && ncLead &&
             (pd.urls || []).indexOf(ncLead) !== -1 &&
@@ -5695,12 +5750,11 @@
         var ncPd = ncVerdict.ipfsUrl
           ? Object.assign({}, pd, { url: ncVerdict.ipfsUrl })
           : pd;
-        var ncEvidence = (ncVerdict.ipfsUrl || !ncVerdict.looked) &&
+        var ncEvidence = ncVerdict.ipfsUrl &&
           SA.buildPayloadNetcraftEvidence
           ? SA.buildPayloadNetcraftEvidence(a, ncPd) : null;
         if (ncEvidence) {
-          wrap.appendChild(h("b", null,
-            pd.domain + " \u2014 Netcraft"));
+          wrap.appendChild(h("b", null, "Netcraft"));
           wrap.appendChild(h("p", { "class": "sf-note" },
             "Netcraft blocks reported phish in browser " +
             "and antivirus feeds and pursues the takedown " +
@@ -5744,24 +5798,6 @@
           }
           wrap.appendChild(
             h("div", { "class": "sf-actions" }, nBtn));
-        } else if (ncVerdict.looked && !ncVerdict.ipfsUrl) {
-          var ncNoteNodes = [h("p", { "class": "sf-note" },
-            "Netcraft's scanner checks a submitted page " +
-            "with its own fetcher, and the kits cloak " +
-            "against exactly that fetcher \u2014 in this " +
-            "reporting history the scanner has never " +
-            "convicted a plain hosted page; the one " +
-            "conviction was an IPFS payload, because " +
-            "content addressed by hash cannot cloak. No " +
-            "IPFS route was found in this link, where it " +
-            "lands, or the landing page's links, so no " +
-            "Netcraft report is offered for it. The full " +
-            "message still goes to Netcraft \u2014 " +
-            "scam@netcraft.com is one of the addresses " +
-            "on the Forward lane.")];
-          wrap.appendChild(payloadKitAccordion(ncNoteNodes,
-            key + "-netcraft",
-            "Netcraft \u2014 click for details"));
         }
       }
       return wrap;
@@ -6693,7 +6729,7 @@
     // over the job and the row keeps the button's established
     // id, sf-fwd-phish, which tbForwardPhish looks up.
     var fwdRow = acc.actionRow("sf-sec-fwd", "sf-btn-green",
-      "Forward phish to APWG + CISA + Netcraft",
+      "Forward phish to APWG + CISA",
       function () { tbForwardPhish(); }, "sf-fwd-phish", "");
     badgeTargets.fwd = { el: fwdRow.toggle };
     // v1.0.66: Forward gets a status line under its row, exactly
