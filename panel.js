@@ -31,6 +31,22 @@
   // the site probe below read the same flag, so nothing
   // leaves the machine on analyze without consent.
   var sfNetLookupsAllowed = false;
+  // Reporter masking (v1.0.97, the Gmail build's RC06):
+  // the "saMaskRecipient" pref (default ON) rides the
+  // same storage plumbing as saNetLookups; the bootstrap
+  // hands it to the lib's setMaskRecipientPref setter
+  // before investigate() runs, and the toggle at the
+  // head of the stack re-reads the message when flipped
+  // (the net-lookups toggle's own pattern).
+  var sfMaskRecipient = true;
+  function saSetMaskRecipientPref(v) {
+    try {
+      var api = (typeof browser !== "undefined" && browser.storage)
+        ? browser : chrome;
+      var r = api.storage.local.set({ saMaskRecipient: !!v });
+      if (r && typeof r.catch === "function") r.catch(function () {});
+    } catch (e) {}
+  }
   function saSetNetLookupsPref(v) {
     try {
       var api = (typeof browser !== "undefined" && browser.storage)
@@ -2171,6 +2187,46 @@
         stack.appendChild(onLine);
       }
     })();
+    // Reporter masking (v1.0.97, the Gmail build's
+    // RC06): the toggle row, with the Gmail build's
+    // copy verbatim. It stands with the panel's other
+    // preference (the network-lookups slot above);
+    // flipping it persists the pref and reloads the
+    // current message, the net-lookups toggle's own
+    // pattern, so every sample in the panel rebuilds
+    // under the new setting.
+    (function () {
+      var row = h("div", { "class": "sf-mask-row" });
+      var box = h("input", {
+        type: "checkbox", "class": "sf-mask-box"
+      });
+      box.checked = sfMaskRecipient !== false;
+      row.appendChild(h("label",
+        { "class": "sf-mask-label" }, box,
+        " Mask my email address in report samples"));
+      row.appendChild(h("div", { "class": "sf-fine" },
+        "Samples sent with reports show " +
+        "recipient@masked.invalid in place of your " +
+        "address in the Delivered-To, Received, To and " +
+        "Cc header lines. Untick to send the samples " +
+        "with your address in place \u2014 some desks " +
+        "require the unmodified sample."));
+      box.addEventListener("change", function () {
+        sfMaskRecipient = box.checked;
+        saSetMaskRecipientPref(box.checked);
+        try {
+          if (window.SpamAvenger &&
+              window.SpamAvenger.setMaskRecipientPref) {
+            window.SpamAvenger.setMaskRecipientPref(
+              box.checked);
+          }
+        } catch (e) {}
+        if (typeof tbLoadMessage === "function") {
+          tbLoadMessage();
+        }
+      });
+      stack.appendChild(row);
+    })();
     // Public 1.0.72 release (internal build .73): notes that
     // stand in for a BLOCKED lane are COLLECTED here and shown
     // as one group at the bottom of the stack
@@ -3169,6 +3225,61 @@
           }
           window.open(plan.url, "_blank", "noopener");
         });
+      }
+      // v1.0.97 (ported from the Gmail build's 1.0.90
+      // RC04): the SENDING ACCOUNT'S PROVIDER lane. The
+      // trace (lib traceSenderDomain) resolved the From
+      // domain's mail provider and, when the From is a
+      // genuine authenticated account there, built
+      // a.accountComplaint: a complaint to the provider's
+      // abuse desk aimed at the ACCOUNT. It renders FIRST
+      // among the domain-trace lanes so it sits directly
+      // beside the mail (IP) lane above it — the two
+      // accuse different companies (the worked example:
+      // Zenlayer rented the sending address, OPTAGE
+      // holds the account). The mail lane carries the
+      // lib's one-line role line saying what it accuses
+      // (accountPairRoleLines), riding directly under
+      // the mail lane's toggle; the account lane itself
+      // renders bare (the Gmail build's RC08 ruling).
+      // When the case fired but no desk could be
+      // resolved, no button is offered — a Blocked lanes
+      // note names the provider and the account instead.
+      if (a.accountComplaint && !a.spoofDomainSuppressed) {
+        var pairLines = window.SpamAvenger.accountPairRoleLines
+          ? window.SpamAvenger.accountPairRoleLines(a) : null;
+        if (pairLines && pairLines.ip) {
+          var ipLaneToggle = stack.querySelector(
+            "#sf-sec-complaint-toggle");
+          if (ipLaneToggle && ipLaneToggle.parentNode) {
+            ipLaneToggle.parentNode.insertBefore(
+              h("p", { "class": "sf-role sf-status" },
+                pairLines.ip),
+              ipLaneToggle.nextSibling);
+          }
+        }
+        var acctRow = acc.actionRow("sf-sec-account",
+          "sf-btn-green",
+          "Account complaint \u2014 open in Thunderbird, " +
+          "just click Send",
+          function () {}, null, "");
+        badgeTargets.account = { el: acctRow.toggle };
+        placeRowAbovePid(acctRow);
+        wireCompose(acctRow.toggle, a.accountComplaint,
+          "account");
+      } else if (a.accountProviderCase && a.accountProvider &&
+          !a.spoofDomainSuppressed) {
+        var acctName = (window.SpamAvenger.senderEmail
+          ? window.SpamAvenger.senderEmail(a.from)
+          : "") || a.from || "The sender account";
+        placeGateNote("Account complaint:",
+          acctName + " is a real account at " +
+          (a.accountProvider.name ||
+            a.accountProvider.providerDomain ||
+            "its mail provider") +
+          " \u2014 the account itself is the offender \u2014 " +
+          "but no published abuse address could be found " +
+          "for the provider, so no complaint was prepared.");
       }
       if (w && w.ip && !a.websiteSuppressed && !a.websiteHostHidden &&
           !a.spoofDomainSuppressed) {
@@ -4251,7 +4362,7 @@
                 .buildFormFieldEvidence(a, "payloadUrl"),
               description: window.SpamAvenger
                 .buildFormFieldEvidence(a,
-                  "registrarDescription"),
+                  "cleandnsDescription"),
               brand: window.SpamAvenger
                 .buildFormFieldEvidence(a, "brand"),
               headers: window.SpamAvenger
@@ -4569,6 +4680,81 @@
         }
         if (rSec) rSec.panel.appendChild(rw);
       }
+      // v1.0.97 (ported from the Gmail build's 1.0.90
+      // RC09): the 12321 lane — China's official spam
+      // reporting center, offered when the trace
+      // implicates Chinese infrastructure (the lib's
+      // china12321Case names the signal it found).
+      // 12321's spam lane is an email lane, not a form:
+      // the original message goes to abuse@12321.cn as
+      // an attachment, and their system blacklists the
+      // sending IP it reads from it. Thunderbird's
+      // compose path attaches the original natively
+      // (tb_compose, attachRawEml — the spoof notice's
+      // path), so the kit is one step here where Gmail's
+      // is two. On a spoofed From the sender-domain
+      // signal belongs to the victim, so only a
+      // payload-domain signal may open the lane there.
+      var cnCase = (window.SpamAvenger &&
+        window.SpamAvenger.china12321Case)
+        ? window.SpamAvenger.china12321Case(a) : null;
+      if (cnCase && a.spoofDomainSuppressed &&
+          cnCase.domain &&
+          String(cnCase.domain).toLowerCase() ===
+            String(a.senderDomain || "").toLowerCase()) {
+        cnCase = null;
+      }
+      var cnComplaint = (cnCase &&
+        window.SpamAvenger.build12321Complaint)
+        ? window.SpamAvenger.build12321Complaint(a) : null;
+      if (cnCase && cnComplaint) {
+        var cnSec = acc.section("sf-sec-12321",
+          "sf-btn-green",
+          "Report to 12321 \u2014 China\u2019s spam " +
+          "reporting center");
+        badgeTargets["12321"] = { els: [cnSec.toggle] };
+        placeAbovePid(cnSec);
+        var cnw = h("div", { "class": "sf-complaint" });
+        cnw.appendChild(h("p", { "class": "sf-note" },
+          "This message points at Chinese infrastructure: " +
+          cnCase.domain + " \u2014 " + cnCase.reason + "."));
+        cnw.appendChild(h("p", { "class": "sf-note" },
+          "12321 takes spam reports by email: the original " +
+          "message goes as an attachment, and their system " +
+          "reads the sending IP from it and blacklists it. " +
+          "No account and no Chinese phone number are " +
+          "needed. The button below opens the report in " +
+          "Thunderbird with the original message attached."));
+        var cnTa = h("textarea", { id: "sf-12321-text" });
+        cnTa.readOnly = true;
+        cnTa.value = "To: " + cnComplaint.to +
+          "\nSubject: " + cnComplaint.subject + "\n\n" +
+          cnComplaint.body;
+        cnw.appendChild(cnTa);
+        var cnBtn = h("button", { id: "sf-12321-compose",
+          "class": "sf-btn-green" },
+          h("span", { "class": "sf-btn-label" },
+            "Open in Thunderbird \u2014 original attached, " +
+            "just click Send"));
+        badgeTargets["12321"].els.push(cnBtn);
+        cnBtn.addEventListener("click", function () {
+          recordLaunched("12321");
+          applyLaunchedBadge("12321", Date.now());
+          var api = typeof browser !== "undefined"
+            ? browser : chrome;
+          api.runtime.sendMessage({
+            kind: "tb_compose",
+            to: [cnComplaint.to],
+            subject: cnComplaint.subject,
+            body: cnComplaint.body,
+            attachRawEml: window.__TB_ACTIVE_RAW__ || "",
+            emlFilename: "original-message.txt"
+          }).catch(function () {});
+        });
+        cnw.appendChild(h("div", { "class": "sf-actions" },
+          cnBtn));
+        cnSec.panel.appendChild(cnw);
+      }
       // Public 1.0.73 release (queued-icann-escalation.md):
       // the ICANN escalation offer for THIS registrar, when
       // its report records cross the lib's trigger. Async
@@ -4685,7 +4871,8 @@
       var domainHistStore = saStorageLocal();
       saLoadLaunched(domainHistStore, msgKey, function (rec) {
         if (!rec) return;
-        ["website", "registrar", "linkhost", "spoofnotice"]
+        ["website", "registrar", "linkhost", "spoofnotice",
+         "12321", "account"]
         .forEach(function (lane) {
           if (typeof rec[lane] === "number") {
             applyLaunchedBadge(lane, rec[lane]);
@@ -5304,6 +5491,24 @@
           "no complaint prepared"));
         return null;
       }
+      // v1.0.97 (ported from the Gmail build's 1.0.90
+      // release): the redirect stand-down — the walk
+      // proved this domain only redirects (the owner's
+      // tinyurl.com case, Dec 21 2026, found on this
+      // build's panel: the lanes were aimed at the
+      // shortener, and the shortener is never the
+      // target). The lib stood the row's lanes down
+      // (applyRedirectStandDown); the destination's own
+      // row carries them. Like a dressing row, this row
+      // folds into Blocked lanes as one compact line and
+      // renders nothing here.
+      if (pd.redirectsTo) {
+        addBlockedNote(h("p", { "class": "sf-note" },
+          h("b", null, pd.domain),
+          " \u2014 redirects to " + pd.redirectsTo.domain +
+          ", no complaint prepared"));
+        return null;
+      }
       viaNodes.forEach(function (n) { wrap.appendChild(n); });
       // v1.0.96 (RC05): the role line — what this domain
       // IS to this message, in the lib's factual label
@@ -5343,20 +5548,25 @@
       // (Google Cloud / AWS / Azure, the desks the form
       // lanes already drive) with the payload platform
       // evidence, the Cloudflare evidence for
-      // Cloudflare's tenant suffixes, or a name-only note
-      // for platforms with no form lane in the codebase.
-      // The host leg below still renders — minus a second
-      // copy of a form lane this block already surfaced.
+      // Cloudflare's tenant suffixes, or the email lane
+      // for a platform with a published abuse address
+      // (Netlify, v1.0.97 — the Gmail build's RC11).
+      // The host leg below stands down for platform
+      // rows (the lib builds no host lane for them).
       if (pd.platform && !dressingHit) {
         var plat = pd.platform;
         wrap.appendChild(h("b", null,
           pd.domain + " \u2014 Platform"));
         placeRoleLine();
+        // v1.0.97 (the Gmail build's 1.0.90 RC11): the
+        // tenant paragraph that stood here is cut to the
+        // owner's one line — the RC10 live test found
+        // three stacked boxes on this row saying one
+        // thing between them; the row now states the one
+        // fact and the one action, nothing more.
         wrap.appendChild(h("p", { "class": "sf-note" },
-          "Platform domain \u2014 this link is a tenant " +
-          plat.tenant + " on " + plat.name + ". The " +
-          "registrar cannot act on it; report it to the " +
-          "platform."));
+          "This is a " + plat.name + " subdomain. " +
+          "Report to " + plat.name + "."));
         if (plat.lane === "cloudflare") {
           var pcfEvidence = SA.buildPayloadCloudflareEvidence
             ? (SA.buildPayloadCloudflareEvidence(a, pd) || "")
@@ -5400,12 +5610,19 @@
               ? payloadAwsGuideExtra() : null);
           wrap.appendChild(
             h("div", { "class": "sf-actions" }, pBtn));
-        } else {
-          wrap.appendChild(h("p", { "class": "sf-note" },
-            plat.name + " takes abuse reports through its " +
-            "own abuse channel \u2014 report this page " +
-            "there. No form kit is prepared for this " +
-            "platform."));
+        } else if (plat.abuseEmail && pd.platformComplaint) {
+          // v1.0.97 (the Gmail build's 1.0.90 RC11): a
+          // platform with a published abuse address
+          // (Netlify \u2014 fraud@netlify.com) gets a
+          // normal email lane here \u2014 the usual email
+          // block \u2014 in place of the "no form kit"
+          // note that stood here. A platform with
+          // neither a form lane nor an abuse address
+          // renders nothing past the one line above:
+          // there is nothing to act on.
+          wrap.appendChild(payloadEmailBlock(
+            pd.platformComplaint,
+            pd.domain + "|platform"));
         }
       }
       // --- the registrar leg ---
@@ -5851,12 +6068,19 @@
       regroupLanes();
       var w = h("div", { "class": "sf-complaint" });
       var rowsBox = h("div", null);
+      // v1.0.97: the rendered row elements, by domain —
+      // the redirect resolver below replaces a stood-down
+      // row's element in place when the walk lands.
+      var rowEls = {};
       rows.forEach(function (pd) {
         // v1.0.96 (RC03): a dressing row returns null —
         // its one line lives in the Blocked lanes group
         // (see payloadRowEl), not in this list.
         var rowEl = payloadRowEl(pd);
-        if (rowEl) rowsBox.appendChild(rowEl);
+        if (rowEl) {
+          rowsBox.appendChild(rowEl);
+          rowEls[pd.domain] = rowEl;
+        }
       });
       w.appendChild(rowsBox);
       var walkStatus = h("p", { "class": "sf-fine" });
@@ -5885,11 +6109,58 @@
               chains.push(r);
             }
           });
+          // v1.0.97 (ported from the Gmail build's 1.0.90
+          // release): the redirect resolver. A chain that
+          // ends on a different domain than it started
+          // proves its payload row only redirects — the
+          // row's lanes come down (the lib's
+          // applyRedirectStandDown) and its element is
+          // replaced by the fold (the payloadRowEl call
+          // below lands the Blocked note and returns
+          // null). The destination's lanes are the ones
+          // collectRedirectDomains + traceRedirectDomains
+          // stand up from the same chains. Rows the walk
+          // could not resolve — dead end, block, timeout,
+          // or a chain that stays on its own domain —
+          // keep their lanes exactly as rendered. No
+          // domain list gates any of this: the
+          // resolution is the test.
+          var stoodDown = 0;
+          var standDowns = SA.redirectStandDowns
+            ? SA.redirectStandDowns(a, chains) : [];
+          standDowns.forEach(function (sd) {
+            (a.payloadDomains || []).forEach(function (pd) {
+              if (pd.domain !== sd.domain || pd.redirectsTo) {
+                return;
+              }
+              if (pd.coveredBySender || pd.furnitureOnly ||
+                  pd.benign || pd.bystander) return;
+              var hadLanes = !!(pd.registrarComplaint ||
+                pd.hostComplaint || pd.platformComplaint ||
+                pd.registrarFormLane);
+              SA.applyRedirectStandDown(pd, sd);
+              if (hadLanes || rowEls[pd.domain]) stoodDown++;
+              var oldEl = rowEls[pd.domain];
+              if (oldEl) {
+                payloadRowEl(pd);
+                if (oldEl.parentNode) {
+                  oldEl.parentNode.removeChild(oldEl);
+                }
+                delete rowEls[pd.domain];
+              }
+            });
+          });
+          var movedNote = stoodDown
+            ? " The redirecting link" +
+              (stoodDown === 1 ? "\u2019s" : "s\u2019") +
+              " lanes moved to the destination."
+            : "";
           var found = SA.collectRedirectDomains
             ? SA.collectRedirectDomains(a, chains) : [];
           if (!found.length) {
             walkStatus.textContent = "The walk found no " +
-              "new domains behind the redirects.";
+              "new domains behind the redirects." +
+              movedNote;
             walkBtnLabel.textContent =
               "Walk the redirects \u2014 done";
             return null;
@@ -5902,7 +6173,10 @@
                 // initial render — a dressing row found
                 // by the walk folds into Blocked lanes.
                 var rowEl = payloadRowEl(pd);
-                if (rowEl) rowsBox.appendChild(rowEl);
+                if (rowEl) {
+                  rowsBox.appendChild(rowEl);
+                  rowEls[pd.domain] = rowEl;
+                }
               });
               var real = (newRows || []).filter(
                 function (pd) { return !pd.benign; }).length;
@@ -5912,7 +6186,8 @@
                 " behind the redirects" +
                 (real
                   ? " \u2014 each with its lanes above."
-                  : " \u2014 a decoy destination, no lanes.");
+                  : " \u2014 a decoy destination, no lanes.") +
+                movedNote;
               walkBtnLabel.textContent =
                 "Walk the redirects \u2014 done";
             });
@@ -7357,6 +7632,44 @@
       finish(false);
     });
   }
+  // The masking pref read, modeled on
+  // saReadNetLookupsPref — default ON: any storage
+  // failure resolves true (masking is the safe side).
+  function saReadMaskRecipientPref() {
+    return new Promise(function (resolve) {
+      var done = false;
+      function finish(v) {
+        if (!done) { done = true; resolve(v !== false); }
+      }
+      try {
+        if (typeof browser !== "undefined" && browser.storage &&
+            browser.storage.local && browser.storage.local.get) {
+          var p = browser.storage.local.get("saMaskRecipient");
+          if (p && typeof p.then === "function") {
+            p.then(function (res) {
+              finish(res ? res.saMaskRecipient : true);
+            }, function () { finish(true); });
+            return;
+          }
+        }
+        if (typeof chrome !== "undefined" && chrome.storage &&
+            chrome.storage.local) {
+          chrome.storage.local.get("saMaskRecipient",
+            function (res) {
+              try {
+                if (chrome.runtime && chrome.runtime.lastError) {
+                  finish(true);
+                  return;
+                }
+              } catch (e) {}
+              finish(res ? res.saMaskRecipient : true);
+            });
+          return;
+        }
+      } catch (e) {}
+      finish(true);
+    });
+  }
   function tbLoadMessage() {
     panel = showPanel();
     prog("Reading active message from Thunderbird\u2026");
@@ -7371,13 +7684,27 @@
             window.SpamAvenger.setNetLookupsAllowed(!!allowed);
           }
         } catch (e) {}
+        var maskP = saReadMaskRecipientPref()
+          .then(function (mask) {
+            sfMaskRecipient = mask !== false;
+            try {
+              if (window.SpamAvenger &&
+                  window.SpamAvenger.setMaskRecipientPref) {
+                window.SpamAvenger.setMaskRecipientPref(
+                  sfMaskRecipient);
+              }
+            } catch (e) {}
+          });
         try {
           if (window.SpamDemand &&
               window.SpamDemand.setNetLookupsAllowed) {
             window.SpamDemand.setNetLookupsAllowed(!!allowed);
           }
         } catch (e) {}
-        return window.SpamAvenger.investigate(res.raw.replace(/\r\n/g, "\n"), prog);
+        return maskP.then(function () {
+          return window.SpamAvenger.investigate(
+            res.raw.replace(/\r\n/g, "\n"), prog);
+        });
       });
     }).then(function (a) { if (a) { window.__TB_ACTIVE_ANALYSIS__ = a; a.originalText = (window.__TB_ACTIVE_RAW__ || "").replace(/\r\n/g, "\n"); renderResult(panel, a); } }).catch(function (err) {
       clearEl(panel); panel.appendChild(h("p", { "class": "sf-warn" }, "Something broke (v" + SF_VERSION + "): " + String((err && err.message) || err)));
