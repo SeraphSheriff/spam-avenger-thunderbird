@@ -168,10 +168,15 @@
   // nothing to badge.
 
   // v1.0.95: the redirect walk, for the panel's Payload
-  // domains section. On the user's click ONLY (the panel
-  // never asks on its own — following a spam link is a
-  // click, and a click is the user's call), fetch one of
-  // the message's URLs with redirect handling MANUAL, so
+  // domains section. (v1.0.98 retires the v1.0.95
+  // click-only rule — "following a spam link is a
+  // click, and a click is the user's call": the panel
+  // now walks automatically when the Payload domains
+  // section renders, gated by the network-lookups
+  // opt-in, and the Walk button is a manual re-walk.
+  // Michael's ruling, Dec 21 2026 — the opt-in is the
+  // consent.) Fetch one of the message's URLs with
+  // redirect handling MANUAL, so
   // every hop is recorded: the chain is the evidence that
   // surfaces the domains hiding behind the message's
   // links (the eyefix.fun case: the buy link's domain
@@ -181,6 +186,21 @@
   // free, per-hop timeout, a small hop cap, loop-safe.
   // Resolves { url, chain, finalUrl, status } or
   // { url, chain, error } — never rejects.
+  //
+  // v1.0.98: Mozilla's opaque redirect. A manual fetch
+  // from a Mozilla background script does not hand back
+  // the 3xx response — it hands back an opaque-redirect
+  // response (status 0, type "opaqueredirect", headers
+  // unreadable), so the Location read below never fires
+  // and the walk used to end at the first URL with a
+  // chain of length 1 (the owner's tinyurl.com case,
+  // Dec 21 2026: the resolver stood nothing down because
+  // the walk recorded no hop). When a manual fetch
+  // comes back opaque, that hop falls back to a
+  // follow-mode fetch and its final URL becomes the
+  // next hop. The chain only ever names endpoints that
+  // were actually observed — the fallback sees the
+  // start and the landing, and invents nothing between.
   var WALK_MAX_HOPS = 6;
   var WALK_TIMEOUT_MS = 6000;
   function walkRedirects(startUrl) {
@@ -202,6 +222,58 @@
     }
     var chain = [start];
     var current = start;
+    // v1.0.98: the opaque-redirect fallback for one hop.
+    // A follow-mode fetch of the current URL, resolved to
+    // the manual hop's own result shapes: the landing
+    // URL joins the chain (and the walk continues from
+    // it, manual first again) only when it is a URL the
+    // walk has not already visited and it actually
+    // leaves the current URL — a landing on the same
+    // URL (fragment aside) ends the walk with the chain
+    // as it stands, so no hop is ever invented.
+    function followHop() {
+      var ctl = (typeof AbortController !== "undefined")
+        ? new AbortController() : null;
+      var timer = setTimeout(function () {
+        if (ctl) { try { ctl.abort(); } catch (e) {} }
+      }, WALK_TIMEOUT_MS);
+      var p;
+      try {
+        p = fetch(current, {
+          credentials: "omit",
+          redirect: "follow",
+          signal: ctl ? ctl.signal : undefined,
+          headers: { "Accept": "text/html,application/xhtml+xml,*/*" }
+        });
+      } catch (e) {
+        clearTimeout(timer);
+        return Promise.resolve({ url: start, chain: chain,
+          finalUrl: current, error: "fetch-failed" });
+      }
+      return Promise.resolve(p).then(function (res) {
+        clearTimeout(timer);
+        if (res.body && res.body.cancel) {
+          try { res.body.cancel(); } catch (e) {}
+        }
+        var next = String(res.url || "");
+        if (/^http:\/\//i.test(next)) {
+          next = "https://" + next.slice(7);
+        }
+        if (!/^https:\/\//i.test(next) ||
+            next.split("#")[0] === current.split("#")[0] ||
+            chain.indexOf(next) !== -1) {
+          return { url: start, chain: chain,
+            finalUrl: current, status: res.status };
+        }
+        chain.push(next);
+        current = next;
+        return hop();
+      }, function () {
+        clearTimeout(timer);
+        return { url: start, chain: chain,
+          finalUrl: current, error: "fetch-failed" };
+      });
+    }
     function hop() {
       if (chain.length - 1 >= WALK_MAX_HOPS) {
         return Promise.resolve({ url: start, chain: chain,
@@ -250,6 +322,13 @@
           chain.push(next);
           current = next;
           return hop();
+        }
+        // v1.0.98: no readable Location — in Mozilla
+        // this is the opaque-redirect answer, not a
+        // dead end. Fall back for this hop.
+        if (res.type === "opaqueredirect" ||
+            res.status === 0) {
+          return followHop();
         }
         return { url: start, chain: chain,
           finalUrl: current, status: res.status };

@@ -118,20 +118,41 @@
 }
 #spam-avenger-panel .sf-row b { font-weight: 500; word-break: break-word; }
 #spam-avenger-panel .sf-mono { font-family: monospace; }
+/* v1.0.98 panel cleanup (Michael's ruling, Dec 21
+   2026 — "jumbled and nested"): notes are plain text
+   on the panel face, not blue boxes nested inside
+   section cards. One level only: plain headings and
+   whitespace separate the lanes. */
 #spam-avenger-panel .sf-note {
-  background: #e8f0fe;
-  border-radius: 8px;
-  padding: 8px 10px;
   margin: 8px 0;
 }
-/* v1.0.95: the Payload domains section's per-domain rows —
-   one block per domain, separated by a hairline, the domain
-   itself leading in the panel's own voice. */
-#spam-avenger-panel .sf-payload-row {
-  border-top: 1px solid #dadce0;
-  margin-top: 10px;
-  padding-top: 10px;
+/* v1.0.98 (Michael's ruling, Dec 21 2026): the Payload
+   domains section renders flat on the panel face — the
+   blue/green accordion (frame, header bar, collapse) is
+   gone; a plain heading labels the group and the rows
+   stand under it with their buttons on the face. */
+#spam-avenger-panel .sf-payload-section,
+#spam-avenger-panel .sf-flat-section { margin: 2px 0 8px; }
+#spam-avenger-panel .sf-payload-heading,
+#spam-avenger-panel .sf-flat-heading {
+  font-size: 13px;
+  font-weight: 700;
+  margin: 10px 0 2px;
 }
+/* v1.0.95: the Payload domains section's per-domain rows —
+   one block per domain. v1.0.98 tidy (Michael's ruling,
+   Dec 21 2026, walking Gmail RC11): the row's hairline
+   separator is DELETED — after the heading purge and the
+   leg split it landed mid-sequence as a stray divider
+   between blue buttons ("I don't think that divider line
+   needs to be there"). Plain block rhythm only, same as
+   the legs around it. */
+#spam-avenger-panel .sf-payload-row { margin: 2px 0 8px; }
+/* v1.0.98 (Michael's Dec 21 2026 sort ruling — greens
+   all at the top): a payload leg lifted into the lane
+   stack as its own regroup unit. Plain block, same
+   rhythm as the sections around it. */
+#spam-avenger-panel .sf-lane-leg { margin: 2px 0 8px; }
 /* v1.0.96 (RC05): the payload role line — what the row's
    domain is to the message (hosts the linked file, the
    wrapped link lands here, a redirect hop, a plain
@@ -141,10 +162,30 @@
 #spam-avenger-panel .sf-role {
   margin: 4px 0 2px;
 }
+/* v1.0.98 (Michael's live test, Dec 21 2026): the
+   platform row's one line ("This is a Netlify
+   subdomain. Report to Netlify.") as plain text under
+   its heading — no blue sf-note box, no role subline
+   stacked over it. Heading, line, button. */
+#spam-avenger-panel .sf-platform-line {
+  margin: 4px 0 8px;
+}
 #spam-avenger-panel .sf-payload-domain {
+  display: block;
   font-size: 13px;
   margin: 0 0 4px;
   word-break: break-all;
+}
+/* v1.0.98 panel cleanup: a flat lane section's body —
+   no bordered card, no padding box; the plain heading
+   above it and whitespace do the separating. Leg
+   sub-labels under the one domain heading read a
+   step quieter than the domain itself. */
+#spam-avenger-panel .sf-flat-panel { margin: 0 0 10px; }
+#spam-avenger-panel .sf-leg-heading {
+  display: block;
+  font-size: 12.5px;
+  margin: 10px 0 2px;
 }
 /* v1.0.72: the repeat-offender note sits at the very top of
    the stack — same calm blue as a note, with a firmer left
@@ -301,19 +342,6 @@
   color: #fff;
 }
 #spam-avenger-panel .sf-actions button.sf-btn-blue:hover { background: #1765cc; }
-/* RC11: neutral — neither lane color. The walk button
-   wears it: walking the redirects sends no email and
-   opens no form, so under the color grammar it may
-   wear neither green nor blue. */
-#spam-avenger-panel .sf-actions button.sf-btn-neutral {
-  background: #fff;
-  color: #202124;
-  border: 1px solid #dadce0;
-}
-#spam-avenger-panel .sf-actions button.sf-btn-neutral:hover { background: #f1f3f4; }
-#spam-avenger-panel .sf-actions button.sf-btn-neutral:disabled {
-  color: #80868b; cursor: default;
-}
 /* RC07: slate — the PID lane's own color. Full-strength
    blue-gray (#54606a), white text — deliberate, never
    the pale gray that reads as disabled. */
@@ -439,9 +467,10 @@
   border-radius: 999px; padding: 0 6px; margin-left: 8px;
   white-space: nowrap; font-size: 11px; font-weight: 700;
 }
+/* v1.0.98 panel cleanup: no bordered card containers
+   anywhere in the lane stack. */
 #spam-avenger-panel .sf-acc-panel {
-  border: 1px solid #e8eaed; border-radius: 8px;
-  padding: 10px 12px; margin: -2px 0 10px;
+  margin: 0 0 10px;
 }
 
 /* v1.0.38: color-code legend above "Also report it:" — small and
@@ -512,8 +541,8 @@
 /* v1.0.97: the reporter-masking toggle row (the Gmail
    build's RC06 row, same classes). */
 #spam-avenger-panel .sf-mask-row {
-  margin-top: 10px; padding-top: 8px;
-  border-top: 1px solid #dadce0;
+  margin: 2px 0 10px; padding-bottom: 8px;
+  border-bottom: 1px solid #dadce0;
 }
 #spam-avenger-panel .sf-mask-label {
   display: block; font-size: 12.5px; color: #202124;
@@ -564,10 +593,8 @@
   background: #1765cc;
 }
 #spam-avenger-panel .sf-demand {
-  background: #f8f9fa;
-  border: 1px solid #e8eaed;
-  border-radius: 10px;
-  padding: 10px 12px;
+  /* v1.0.98 panel cleanup: flat on the panel face,
+     no tinted card inside the section. */
 }
 #spam-avenger-panel .sf-demand > b { display: block; margin-bottom: 6px; }
 #spam-avenger-panel .sf-demand-intro {

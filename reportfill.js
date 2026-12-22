@@ -690,6 +690,16 @@
     Diag.setHeader("Spam Avenger Guide");
   }
 
+  // v1.0.98: same on the Alibaba Cloud Reporting
+  // Center and OVHcloud's abuse form — the pane is a
+  // guide there too (guideEvidencePane).
+  if (location.hostname === "www.alibabacloud.com" ||
+      location.hostname === "alibabacloud.com" ||
+      location.hostname === "www.ovhcloud.com" ||
+      location.hostname === "ovhcloud.com") {
+    Diag.setHeader("Spam Avenger Guide");
+  }
+
   if (typeof chrome === "undefined" || !chrome.storage ||
       !chrome.storage.local) {
     Diag.debug("stash: READ ERROR: chrome.storage API unavailable " +
@@ -843,6 +853,38 @@
     } else if (location.hostname === "support.google.com" && location.pathname.indexOf("cloud_platform_report") !== -1) {
       Diag.setHeader("Spam Avenger Guide");
       guideGoogleCloud(stash);
+    } else if (location.hostname === "www.alibabacloud.com" ||
+               location.hostname === "alibabacloud.com") {
+      Diag.setHeader("Spam Avenger Guide");
+      guideEvidencePane(stash, "Alibaba Cloud",
+        "Choose \u201CIllegal Information Reporting\u201D \u2014 " +
+          "the door for a domain or website carrying " +
+          "spam or fraud. It may ask you to sign in.",
+        "Paste the report below into its description " +
+          "field and attach the full original message " +
+          "as proof if the form takes an upload.");
+    } else if (location.hostname === "www.ovhcloud.com" ||
+               location.hostname === "ovhcloud.com") {
+      Diag.setHeader("Spam Avenger Guide");
+      guideEvidencePane(stash, "OVHcloud",
+        "Pick the unsolicited-email / spam category " +
+          "\u2014 OVHcloud routes the report by it.",
+        "Paste the report below into its description " +
+          "and logs fields. Your name and email boxes " +
+          "are yours to fill in.");
+    } else if (stash.evidence || stash.description) {
+      // A matched form host with no walked guide of
+      // its own (MSRC, Newfold, eNom, Juyu): the pane
+      // still carries the prepared evidence, so the
+      // button that opened the form brought the case
+      // with it instead of leaving a blank banner.
+      Diag.setHeader("Spam Avenger Guide");
+      guideEvidencePane(stash, "Abuse report",
+        "This form has no guided fill \u2014 the " +
+          "prepared report is below.",
+        "Copy it and paste it into the form\u2019s " +
+          "description field, then review and submit " +
+          "it yourself.");
     }
   }
   try {
@@ -7187,6 +7229,70 @@
     setNativeValue(el, val);
     try { el.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: "a" })); } catch (e) {}
     try { el.dispatchEvent(new Event("blur", { bubbles: true })); } catch (e) {}
+  }
+
+  // v1.0.98 (Michael's button test, Dec 21 2026): the
+  // Alibaba Cloud and OVHcloud forms had no guide at
+  // all — their panel buttons opened the form plain,
+  // stashed no case, and this script (matched on both
+  // hosts) had no dispatch branch, so the banner sat
+  // blank. Neither form has been walked end-to-end,
+  // so this pane does not fill boxes it has never
+  // seen: it carries the prepared evidence with a
+  // copy button and the desk's own routing words, the
+  // Google guide's extra-region shape. Never fills
+  // the reporter's own details, never submits.
+  function guideEvidencePane(stash, desk, line1, line2) {
+    var evidence = String((stash && (stash.evidence ||
+      stash.description || stash.comments)) || "");
+    if (!evidence) {
+      try { evidence = detailsText(stash, 4000) || ""; }
+      catch (e) {}
+    }
+    Diag.set("lead", desk + " report ready \u2014 the " +
+      "prepared evidence is in this pane.");
+    Diag.set("sub1", line1);
+    Diag.set("sub2", line2);
+    Diag.setExtra(function () {
+      var box = document.createElement("div");
+      box.setAttribute("style", "margin-top:10px !important;padding-top:10px !important;border-top:1px solid rgba(255,255,255,0.2) !important;");
+      var ta = document.createElement("textarea");
+      ta.readOnly = true;
+      ta.value = evidence;
+      ta.setAttribute("style", "width:100% !important;height:140px !important;box-sizing:border-box !important;background:#1f2937 !important;color:#fff !important;border:1px solid #4b5563 !important;border-radius:6px !important;padding:6px !important;font-size:12px !important;font-family:monospace !important;margin-bottom:6px !important;");
+      box.appendChild(ta);
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.appendChild(document.createTextNode(
+        "Copy the report (" + evidence.length + " chars)"));
+      btn.setAttribute("style", "background:#1e8e3e !important;color:#fff !important;border:none !important;border-radius:6px !important;padding:6px 12px !important;font-size:13px !important;font-weight:bold !important;cursor:pointer !important;");
+      btn.addEventListener("click", function () {
+        var done = function (ok) {
+          while (btn.firstChild) {
+            btn.removeChild(btn.firstChild);
+          }
+          btn.appendChild(document.createTextNode(ok
+            ? "Copied to clipboard \u2713"
+            : "Copy failed \u2014 select the text above and copy it (Ctrl+C)"));
+        };
+        var copied = false;
+        try {
+          ta.focus(); ta.select();
+          copied = document.execCommand("copy");
+        } catch (e) {}
+        if (copied) { done(true); return; }
+        if (navigator.clipboard &&
+            navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(evidence).then(
+            function () { done(true); },
+            function () { done(false); });
+        } else {
+          done(false);
+        }
+      });
+      box.appendChild(btn);
+      return box;
+    });
   }
 
   function guideGoogleCloud(stash) {
