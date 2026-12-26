@@ -168,14 +168,16 @@
   // nothing to badge.
 
   // v1.0.95: the redirect walk, for the panel's Payload
-  // domains section. (v1.0.98 retires the v1.0.95
-  // click-only rule — "following a spam link is a
-  // click, and a click is the user's call": the panel
-  // now walks automatically when the Payload domains
-  // section renders, gated by the network-lookups
-  // opt-in, and the Walk button is a manual re-walk.
-  // Michael's ruling, Dec 21 2026 — the opt-in is the
-  // consent.) Fetch one of the message's URLs with
+  // domains section. (v1.0.99 restores per-link
+  // permission after ATN rejected 1.0.98's automatic
+  // walk — reviewer John Bieling, Dec 25 2026: a
+  // visited link could be a one-time download or a
+  // 2FA confirmation, so permission is needed for
+  // each link. The panel lists each link with its
+  // own button and sends this message only for the
+  // link the user clicked; nothing is fetched on
+  // panel open. The network-lookups opt-in still
+  // gates the controls.) Fetch one of the message's URLs with
   // redirect handling MANUAL, so
   // every hop is recorded: the chain is the evidence that
   // surfaces the domains hiding behind the message's

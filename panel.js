@@ -471,21 +471,7 @@
       // no other form lane gains one: their desks deflect
       // email by policy, which is why they are form kits
       // at all.
-      emailTo: "trustandsafety@support.aws.com",
-      // v1.0.80: the door block's heading and note moved
-      // onto the lane entries (the renderer reads them
-      // from here), so a second desk with an email door —
-      // Alibaba Cloud, below — can carry its own words.
-      // These two strings are the v1.0.74 block's text,
-      // verbatim: the AWS panel renders byte-identically.
-      emailHeading: "Or email it instead \u2014 AWS Trust & Safety",
-      emailNote: "AWS also takes this report by email at " +
-        "trustandsafety@support.aws.com \u2014 the fallback " +
-        "its own form names for people who can't use the " +
-        "form. The complaint below is the same report, " +
-        "addressed to that desk; the button opens it in " +
-        "Thunderbird, ready to send. The form above stays " +
-        "available either way." },
+      emailTo: "trustandsafety@support.aws.com" },
     azure: { label: "Microsoft Azure",
       // The MSRC URL carries its picks with it —
       // ThreatType=IpAddress + IncidentType=Spam pre-picked
@@ -622,18 +608,7 @@
             "appeared \u2014 a URL box needs the literal " +
             "addresses.",
           copy: "urls" } ],
-      emailTo: "DomainAbuse@service.aliyun.com",
-      emailHeading: "Or email it instead \u2014 Alibaba " +
-        "Cloud's abuse desk",
-      emailNote: "Alibaba Cloud also takes this report " +
-        "by email at DomainAbuse@service.aliyun.com " +
-        "\u2014 its own documentation lists the address " +
-        "as a reporting method, and the desk answered a " +
-        "live complaint the same day it was sent. The " +
-        "complaint below is the same report, addressed " +
-        "to that desk; the button opens it in Thunderbird, " +
-        "ready to send. The form above stays available " +
-        "either way." }
+      emailTo: "DomainAbuse@service.aliyun.com" }
   };
 
   // The fourth form lane: OVHcloud (same shape as the table
@@ -1129,25 +1104,6 @@
   // it records against this; the DOM legacy id is the fallback
   // when no render captured a key.
   var sfCurrentMsgKey = null;
-
-  // v1.0.98: the auto-walk's once-per-message marker —
-  // what the walk has already fired for: the message's
-  // key, or, for a message with no key (no Message-ID
-  // for saHistoryKey to read), its analysis object, so
-  // a keyless message still walks exactly once and a
-  // later message is never mistaken for it. The walk
-  // runs automatically when the panel shows the
-  // Payload domains section (the click-only hoop is
-  // gone — Michael's ruling, Dec 21 2026), gated by
-  // the network-lookups opt-in; a re-render of the
-  // same message (the pref toggles reload through
-  // tbLoadMessage and land on the same key) does not
-  // walk again. There is no walk button and no
-  // re-walk: the walk is behind-the-scenes mechanics
-  // and the panel never mentions it (Michael's
-  // ruling, Dec 21 2026 — the whole "Redirects
-  // walked" fold deleted).
-  var sfAutoWalkMark = null;
 
   function saStorageLocal() {
     try {
@@ -2066,6 +2022,31 @@
               leg.appendChild(n);
             });
             pending = [];
+            // v1.0.99 panel-diet (Michael, Dec 25 2026
+            // 22:41 MST live test): "Site the link
+            // points to: <domain>" headings are DELETED
+            // from the face — the buttons already name
+            // the domain. Only a walked destination
+            // carries a heading ("Real destination
+            // site: X — report this one", data-heading
+            // on its row), repeated on each split leg
+            // so the New destination stays labeled
+            // after color sorting.
+            if (row.getAttribute("data-heading") &&
+                !leg.querySelector(".sf-domain-heading")) {
+              var legHead = document.createElement("b");
+              legHead.className =
+                "sf-leg-heading sf-domain-heading";
+              if (row.getAttribute("data-new")) {
+                var newTag = document.createElement("span");
+                newTag.className = "sf-new-tag";
+                newTag.textContent = "New";
+                legHead.appendChild(newTag);
+              }
+              legHead.appendChild(document.createTextNode(
+                row.getAttribute("data-heading")));
+              leg.insertBefore(legHead, leg.firstChild);
+            }
             leg.appendChild(kid);
             legs.push(leg);
           } else {
@@ -2375,7 +2356,10 @@
       // so the lib builds a flipped note naming the account.
       details.appendChild(mkRow("Abuse contact",
         a.msAccountReport ? "phish@office365.microsoft.com"
-                          : (a.abuse || "not published")));
+                          : (a.abuse ||
+                             (sfNetLookupsAllowed
+                               ? "not published"
+                               : "not checked (lookups off)"))));
       // v1.0.72: the authentication results as ONE statement
       // (lib authSummaryLine) — Michael's wording: the correct
       // technical terms in a plain sentence ("Missing standard
@@ -2476,27 +2460,374 @@
     // appended to the stack directly, never inside a section.
     var stack = h("div", { "class": "sf-stack", "id": "sf-stack" });
     body.appendChild(stack);
-    // ATN fix (v1.0.93): the network-lookups consent slot
-    // at the TOP of the lanes stack. Lookups are OFF by
-    // default: until the user enables them, no RDAP, DNS
-    // or site visit fires for this message. Enabling (or
-    // turning off) persists the pref and reloads the
-    // current message through tbLoadMessage().
+    // v1.0.99 panel-clarity (Michael, Dec 25 2026):
+    // ONE collapsed high-level summary at the very
+    // bottom, after every lane and the walk controls:
+    // what the parts of this message are, what the
+    // buttons above do, and what has been done in
+    // this panel session. High level only — field
+    // details stay on the guide pane, per his ruling
+    // the same evening. It rebuilds on every regroup,
+    // walk outcome, and lane click, so it never
+    // describes a stale panel.
+    var summaryState = { walked: [], done: [], laneNotes: [] };
+    var summaryBody = h("div", { "class": "sf-summary-body" });
+    // v1.0.99 panel-clarity-2 (Michael, Dec 25 2026):
+    // after a walk he couldn't tell what was newly
+    // added to the summary. Lines that weren't in the
+    // previous render wear a New tag; the first render
+    // seeds the set unmarked.
+    var summarySeen = null;
+    var summaryNew = {};
+    summaryState.markArmed = false;
+    // v1.0.99 respin (Michael's Dec 25 2026 22:59 MST
+    // live test): ONE details fold at the bottom. The
+    // Button colors guide (built later in this render,
+    // where the color flags settle) and the Blocked
+    // lanes notes fold INTO this summary as headed
+    // sub-blocks — no separate accordions on the face.
+    // refreshSummary slots them between the summary
+    // facts and the urlscan block, which stays very
+    // bottom, last.
+    var summaryLegendEl = null;
+    // v1.0.99 respin (Michael, Dec 25 2026 late live
+    // test, mmmgroup specimen): a lane whose face is
+    // its button alone (spoofed-domain notice, 12321,
+    // the form kits' email door) parks its one
+    // recipients line here, in the bottom fold — the
+    // heading / goes-to note / draft-preview block
+    // that used to stand above those buttons said
+    // what the button already says, and the draft
+    // itself is readable in the compose it opens.
+    function addLaneNote(text) {
+      if (!text ||
+          summaryState.laneNotes.indexOf(text) !== -1) {
+        return;
+      }
+      summaryState.laneNotes.push(text);
+      refreshSummary();
+    }
+    function refreshSummary() {
+      if (!summaryBody) return;
+      clearEl(summaryBody);
+      var thisRender = [];
+      // parent: a sub-block element the line belongs
+      // inside (the urlscan Second opinion block);
+      // default is the summary body itself.
+      function line(text, noMark, parent) {
+        thisRender.push(text);
+        // v1.0.99 respin (Michael's Dec 25 21:50 MST
+        // live test): reference material that lives in
+        // the summary permanently (the urlscan block
+        // below) never wears a New tag — the delta a
+        // walk creates is already marked on the
+        // destination heading and its summary line, and
+        // re-marking standing explanation read as noise.
+        if (noMark) delete summaryNew[text];
+        if (!noMark && summaryState.markArmed &&
+            summarySeen !== null &&
+            summarySeen.indexOf(text) === -1) {
+          summaryNew[text] = true;
+        }
+        var isNew = !!summaryNew[text];
+        var p = h("p",
+          { "class": "sf-note" +
+              (isNew ? " sf-summary-new" : "") });
+        if (isNew) {
+          p.appendChild(h("span",
+            { "class": "sf-new-tag" }, "New"));
+        }
+        p.appendChild(document.createTextNode(text));
+        (parent || summaryBody).appendChild(p);
+      }
+      // v1.0.99 panel-diet (Michael, Dec 25 2026
+      // 22:41 MST): summary purged — no green/blue
+      // repeat (the Button colors sub-block below
+      // covers it),
+      // no network-lookups on/off repeat (the top
+      // row shows the state), sender/links trimmed
+      // to the shortest factual form, registrar/host
+      // and FTC/Safe Browsing/APWG shortened hard,
+      // and the urlscan second-opinion block moved
+      // to the very bottom, last.
+      line("From: " + (a.from || "unknown sender") + "." +
+        (a.ip ? " Sent from " + a.ip +
+          (a.org ? " (" + a.org + ")" : "") + "." : ""));
+      var pds = (a.payloadDomains || []).filter(
+        function (pd) { return pd && pd.domain; });
+      var linkDoms = pds.filter(function (pd) {
+        return !pd.viaRedirect && !pd.redirectsTo;
+      }).map(function (pd) { return pd.domain; });
+      // v1.0.99 respin (WhatsApp specimen, Dec 26
+      // 2026): a walked destination that stood down —
+      // benign platform (whatsapp.com) or dressing —
+      // is NOT a report target, and the summary must
+      // not call it one. Its Blocked lanes note says
+      // why; this line names only destinations that
+      // actually carry lanes.
+      var destDoms = pds.filter(function (pd) {
+        if (!pd.viaRedirect || pd.benign) return false;
+        try {
+          var SAd = window.SpamAvenger;
+          if (SAd && SAd.dressingForUrls &&
+              SAd.dressingForUrls(
+                pd.urls && pd.urls.length
+                  ? pd.urls : (pd.url ? [pd.url] : []))) {
+            return false;
+          }
+          if (SAd && SAd.isPopularHost &&
+              SAd.isPopularHost(pd.host || pd.domain)) {
+            return false;
+          }
+        } catch (e) {}
+        return true;
+      }).map(function (pd) { return pd.domain; });
+      if (linkDoms.length) {
+        line("Links: " +
+          linkDoms.slice(0, 5).join(", ") + ".");
+      }
+      if (destDoms.length) {
+        line("The real destination: " +
+          destDoms.join(", ") +
+          " \u2014 report this one.");
+      }
+      if (pds.length) {
+        line("Registrar sold the name (can suspend " +
+          "it); host runs the server (can take the " +
+          "site down).", true);
+      }
+      if (stack.querySelector("#sf-sec-ftc-toggle") ||
+          stack.querySelector("#sf-sec-sb-toggle") ||
+          stack.querySelector("#sf-fwd-phish")) {
+        line("FTC = Federal Trade Commission fraud " +
+          "form. Safe Browsing = Google's " +
+          "dangerous-sites list. APWG + CISA = " +
+          "anti-phishing groups.", true);
+      }
+      summaryState.laneNotes.forEach(function (t) {
+        line(t, true);
+      });
+      summaryState.walked.forEach(function (t) {
+        line("Link check: " + t);
+      });
+      // v1.0.99 respin (Michael's Dec 25 2026 23:13 MST
+      // live test): no nothing-sent line here —
+      // it repeated the always-visible footer ("Nothing
+      // is sent automatically. You review and send the
+      // complaint yourself."). The Done line stays: it
+      // carries state the footer doesn't.
+      if (summaryState.done.length) {
+        line("Done: " +
+          summaryState.done.join("; ") + ".");
+      }
+      // Sub-blocks (respin above): Button colors,
+      // then Blocked lanes. Neither wears a New tag —
+      // standing reference, like the urlscan block.
+      // blockedNotes is declared further down this
+      // render; the typeof guard covers the first
+      // refresh, which runs before that assignment.
+      if (summaryLegendEl) {
+        summaryBody.appendChild(summaryLegendEl);
+      }
+      if (typeof blockedNotes !== "undefined" &&
+          blockedNotes && blockedNotes.length) {
+        var blockedSub = renderBlockedGroup();
+        if (blockedSub) summaryBody.appendChild(blockedSub);
+      }
+      // urlscan second-opinion block: VERY BOTTOM of
+      // the summary, last (panel-diet). One link per
+      // payload domain (deduped, walked destination
+      // included once the walk lands), same row
+      // eligibility as before: covered / furniture /
+      // benign / dressing / stood-down redirector
+      // rows never carry it. LINK-OUT ONLY: no API
+      // submission, no key. Never wears a New tag.
+      var scanDoms = [];
+      pds.forEach(function (pd) {
+        if (pd.coveredBySender || pd.furnitureOnly ||
+            pd.benign || pd.redirectsTo) return;
+        try {
+          var SAx = window.SpamAvenger;
+          if (SAx && SAx.dressingForUrls &&
+              SAx.dressingForUrls(
+                pd.urls && pd.urls.length
+                  ? pd.urls : (pd.url ? [pd.url] : []))) {
+            return;
+          }
+          if (SAx && SAx.isPopularHost &&
+              SAx.isPopularHost(pd.host || pd.domain)) {
+            return;
+          }
+        } catch (e) {}
+        var d = String(pd.domain).toLowerCase();
+        if (scanDoms.indexOf(d) === -1) scanDoms.push(d);
+      });
+      if (scanDoms.length) {
+        // v1.0.99 respin (Michael's Dec 25 2026 23:13
+        // MST live test): its own headed sub-block,
+        // same divider + subhead as Button colors and
+        // Blocked lanes — bare, it read as part of the
+        // Blocked lanes block above it. The subhead
+        // carries "Second opinion", so the sentence
+        // drops the prefix. Still very bottom, last.
+        var scanSub = h("div",
+          { "class": "sf-summary-sub",
+            "id": "sf-urlscan-wrap" },
+          h("p", { "class": "sf-summary-subhead" },
+            "Second opinion"));
+        line("urlscan.io archives " +
+          "website scans other people ran \u2014 see " +
+          "what a site looked like and whether it " +
+          "was flagged dangerous. Look-up only; " +
+          "sends no report, doesn't visit the site.",
+          true, scanSub);
+        thisRender.push("urlscan-links:" +
+          scanDoms.join(","));
+        var scanP = h("p",
+          { "class": "sf-note sf-urlscan-links" });
+        scanDoms.forEach(function (d, i) {
+          if (i) scanP.appendChild(h("br"));
+          scanP.appendChild(h("a", {
+            href: "https://urlscan.io/search/#domain:" + d,
+            target: "_blank", rel: "noopener"
+          }, "See past scans of " + d + " \u2197"));
+        });
+        scanSub.appendChild(scanP);
+        summaryBody.appendChild(scanSub);
+      }
+      summarySeen = thisRender;
+    }
+    var summaryEl = payloadKitAccordion([summaryBody],
+      "summary", "What all this means \u2014 click for details");
+    summaryEl.className += " sf-summary";
+    body.appendChild(summaryEl);
+    stack.addEventListener("click", function (ev) {
+      var btn = ev.target && ev.target.closest
+        ? ev.target.closest("button") : null;
+      if (!btn) return;
+      var cls = " " + (btn.className || "") + " ";
+      if (cls.indexOf(" sf-btn-green ") === -1 &&
+          cls.indexOf(" sf-btn-blue ") === -1) return;
+      var label = (btn.textContent || "")
+        .replace(/\s+/g, " ").trim()
+        .replace(/\u2713.*$/, "").trim();
+      if (!label || /^Follow this link/.test(label) ||
+          /^Copy for the /.test(label)) return;
+      if (summaryState.done.indexOf(label) === -1) {
+        summaryState.done.push(label);
+      }
+      setTimeout(refreshSummary, 0);
+    });
+    summaryEl.querySelector("button")
+      .addEventListener("click", refreshSummary);
+    refreshSummary();
+    // v1.0.99 (Michael, Dec 24 2026): Cloudflare lanes
+    // dedupe by domain across the whole panel — the
+    // link-host lane and a payload row fronted by
+    // Cloudflare on the same domain render ONE button,
+    // and every Cloudflare button names its domain.
+    var sfCloudflareDomains = {};
+    // v1.0.99 respin (Michael's Dec 25 2026 live test,
+    // httpbin specimen): the panel-clarity-2 stand-down
+    // never fired in real Thunderbird. renderDomain-
+    // TraceSections (the link-host section) runs BEFORE
+    // tracePayloadDomains lands, so a.payloadDomains
+    // was still empty when it asked whether a payload
+    // row covers the link host — rowCovers read false,
+    // the link-host AWS button rendered, and the
+    // payload row's identical AWS button rendered
+    // seconds later. The jsdom pin missed it because
+    // its probe stub errored, gate.linkSite never read
+    // "live", a.linkHost was never set, and only the
+    // payload leg ever rendered. Fix, ported from the
+    // Gmail build's claimFormLane: one render-scoped
+    // claim keyed by (form lane + registrable domain)
+    // across the website / link-host / payload-host
+    // form legs. Whichever leg renders first claims
+    // the pair; a later leg for the same pair stands
+    // down whole — no second button, no email fallback
+    // to the same desk. The claim registry lives in
+    // this render's closure, so it survives the async
+    // gap between the domain-trace render and the
+    // payload render. The mail-host form kit is NOT
+    // claimed: its evidence accuses the sending IP, a
+    // distinct report to the same desk.
+    var sfFormClaims = {};
+    function claimFormLane(form, domain) {
+      var SAx = window.SpamAvenger;
+      var d = String(domain || "").toLowerCase();
+      if (SAx && SAx.registrableDomain) {
+        d = SAx.registrableDomain(d) || d;
+      }
+      var key = String(form || "") + "|" + d;
+      if (!d || sfFormClaims[key]) return null;
+      sfFormClaims[key] = true;
+      return d;
+    }
+    function claimCloudflareDomain(domain) {
+      var SAx = window.SpamAvenger;
+      var d = String(domain || "").toLowerCase();
+      if (SAx && SAx.registrableDomain) {
+        d = SAx.registrableDomain(d) || d;
+      }
+      if (!d || sfCloudflareDomains[d]) return null;
+      sfCloudflareDomains[d] = true;
+      return d;
+    }
+    function cloudflareBtnLabel(domain) {
+      return "Copy evidence & open the Cloudflare abuse form \u2014 " +
+        domain;
+    }
+    // ATN fix (v1.0.93): the network-lookups consent.
+    // Lookups are OFF by default: until the user
+    // enables them, no RDAP, DNS or site visit fires
+    // for this message. Enabling (or turning off)
+    // persists the pref and reloads the current
+    // message through tbLoadMessage().
+    // v1.0.99 panel-diet (Michael, Dec 25 2026 22:41
+    // MST): the lookups control shares ONE row with
+    // the masking checkbox below — mask left, lookups
+    // right — instead of its own line in the stack.
+    // OFF: the Enable button rides the row and the
+    // opt-in explanation paragraph stays under it
+    // (consent copy). ON: just the toggle state on
+    // the row, no extra line.
+    var prefsRow = h("div", { "class": "sf-mask-row" });
+    var netSlot = h("span",
+      { "class": "sf-net-control sf-net-optin" });
+    prefsRow.appendChild(netSlot);
+    body.insertBefore(prefsRow, stack);
     (function () {
       if (!sfNetLookupsAllowed) {
         var offBox = h("div", { "class": "sf-note sf-net-optin" });
+        // v1.0.99 respin (Michael, Dec 25 2026): stronger
+        // opt-in copy — the point is nothing identifying
+        // the user is sent. Detailed destination list
+        // (RDAP servers, dns.google, site probe) stays in
+        // PRIVACY.md.
         offBox.appendChild(h("p", null,
-          "Network lookups are off. If you turn them on, " +
-          "Spam Avenger will look up the sender's domain " +
-          "and the link domains in the public registration " +
-          "records (RDAP, via rdap.org and the registries' " +
-          "own RDAP servers), run DNS checks via dns.google, " +
-          "and visit the sender's and links' sites " +
-          "(https://host/) to check whether they are live. " +
-          "Only domain names and the sending IP are sent " +
-          "\u2014 never the message's content."));
-        var onBtn = h("button", { "class": "sf-btn-blue",
-          "type": "button" }, "Enable network lookups");
+          "Network lookups are off. Nothing that " +
+          "identifies you is ever sent \u2014 not your " +
+          "email address, not the message. The spammer " +
+          "gets nothing and never learns you reported " +
+          // v1.0.99 respin (jargon sweep): "DNS"
+          // dropped from the face copy — "public
+          // records" covers registries and DNS both;
+          // the detailed destination list stays in
+          // PRIVACY.md.
+          "them. Lookups only check public records " +
+          "about the domains involved, and whether " +
+          "their sites are live."));
+        // v1.0.99 respin (Michael's Dec 25 2026 22:59
+        // MST live test): Enable is the call to action
+        // and must read as a real button — the top-row
+        // merge left it wearing the link-styled
+        // .sf-lookup-btn alone. sf-lookup-enable adds
+        // the bordered silvery fill back. The ON
+        // state's Turn off stays quiet link text.
+        var onBtn = h("button",
+          { "class": "sf-lookup-btn sf-lookup-enable",
+            "type": "button" }, "Enable network lookups");
         onBtn.addEventListener("click", function () {
           // v1.0.98 parity fix: enabling lookups asks
           // for the all-websites grant in the same click
@@ -2508,16 +2839,15 @@
           saRequestAllUrls(function () {
             saSetNetLookupsPref(true);
             sfNetLookupsAllowed = true;
-            sfAutoWalkMark = null;
             if (typeof tbLoadMessage === "function") {
               tbLoadMessage();
             }
           });
         });
-        offBox.appendChild(onBtn);
-        stack.appendChild(offBox);
+        netSlot.appendChild(onBtn);
+        body.insertBefore(offBox, stack);
       } else {
-        var onLine = h("p", { "class": "sf-fine sf-net-optin" },
+        var onLine = h("span", null,
           "Network lookups are on \u2014 ");
         var offBtn = h("button", { "class": "sf-lookup-btn",
           "type": "button" }, "Turn off");
@@ -2529,18 +2859,16 @@
           }
         });
         onLine.appendChild(offBtn);
-        stack.appendChild(onLine);
+        netSlot.appendChild(onLine);
         // v1.0.98 parity fix: lookups on but the
         // all-websites grant missing (every install
         // that opted in before the request existed) —
-        // the walk would fail silently and the
-        // destination behind a redirect would never
-        // render. One button, Gmail's gate shape:
+        // a clicked link's walk would fail silently.
+        // One button, Gmail's gate shape:
         // "Allow access to all websites". Granting
-        // clears the once-per-message walk mark and
-        // reloads, so this message walks for real.
+        // reloads, so the per-link buttons can fetch.
         saAllUrlsGranted(function (granted) {
-          if (granted || !onLine.parentNode) return;
+          if (granted || !prefsRow.parentNode) return;
           var gate = h("div", { "class": "sf-note sf-perm-gate" });
           gate.appendChild(h("p", null,
             "Spam Avenger needs access to all websites " +
@@ -2554,15 +2882,13 @@
           gateBtn.addEventListener("click", function () {
             saRequestAllUrls(function (ok) {
               if (!ok) return;
-              sfAutoWalkMark = null;
               if (typeof tbLoadMessage === "function") {
                 tbLoadMessage();
               }
             });
           });
           gate.appendChild(gateBtn);
-          onLine.parentNode.insertBefore(gate,
-            onLine.nextSibling);
+          body.insertBefore(gate, stack);
         });
       }
     })();
@@ -2579,14 +2905,14 @@
     // don't need that paragraph") — checkbox + label
     // only, not folded, not shortened.
     (function () {
-      var row = h("div", { "class": "sf-mask-row" });
       var box = h("input", {
         type: "checkbox", "class": "sf-mask-box"
       });
       box.checked = sfMaskRecipient !== false;
-      row.appendChild(h("label",
+      prefsRow.insertBefore(h("label",
         { "class": "sf-mask-label" }, box,
-        " Mask my email address in report samples"));
+        " Mask my email address in report samples"),
+        netSlot);
       box.addEventListener("change", function () {
         sfMaskRecipient = box.checked;
         saSetMaskRecipientPref(box.checked);
@@ -2604,29 +2930,31 @@
       // v1.0.98 panel cleanup (Michael's ruling, Dec
       // 21 2026): the masking toggle is a panel-level
       // setting, not a lane — it stands below the
-      // header/details block and above the lane stack
-      // (the legend fold inserts between it and the
-      // stack), never mid-lanes. Same home in the
-      // Gmail build.
-      body.insertBefore(row, stack);
+      // header/details block and above the lane stack,
+      // never mid-lanes. Panel-diet: it now
+      // shares that row with the network-lookups
+      // control on the right (prefsRow, above).
     })();
     // Public 1.0.72 release (internal build .73): notes that
     // stand in for a BLOCKED lane are COLLECTED here and shown
-    // as one group at the bottom of the stack
+    // together under a "Blocked lanes" heading, in the order
+    // the lanes would have appeared
     // (queued-blocked-lanes-group.md, Michael's direction
     // Nov 8 2026). In place, an explanation of absence sat
     // mid-stack interrupting the lanes the user can actually
     // run — his field catch: the spoof suppression note
     // rendered between the Forward row and the Link host
     // lane. Now the actionable lanes read clean top to
-    // bottom, and every blocked lane's labeled note waits
-    // together under a "Blocked lanes" heading, in the order
-    // the lanes would have appeared. Collected: every
-    // placeGateNote output and the mail lane's two labeled
-    // sf-warn stand-ins. NOT collected: the sextortion
-    // banner (panel top by design), red-flag callouts,
-    // send-as hints, status lines, the repeat-offender
-    // note — those belong where they already are.
+    // bottom. v1.0.99 respin (Dec 25 2026 22:59 MST): the
+    // group is a headed sub-block inside the bottom
+    // summary fold, not its own accordion at the end of
+    // the stack — one click-for-details at the bottom
+    // total. Collected: every placeGateNote output and the
+    // mail lane's two labeled sf-warn stand-ins. NOT
+    // collected: the sextortion banner (panel top by
+    // design), red-flag callouts, send-as hints, status
+    // lines, the repeat-offender note — those belong where
+    // they already are.
     var blockedNotes = [];
       // RC11/RC12: the settle pass — dress each header
       // by its contents, then regroup the stack into
@@ -2634,40 +2962,27 @@
       // classification pass promotes the PID lane on
       // purpose, and that promotion owns the layout.
       function regroupLanes() {
+        try { refreshSummary(); } catch (e) {}
         if (a.bucket === "legit") return;
         try { saPaintSectionToggles(acc); } catch (e) {}
         try { saRegroupStack(stack); } catch (e) {}
       }
 
-    var blockedGroupEl = null;
     var blockedGroupLive = false;
-    // RC09: the group is an accordion now — collapsed by
-    // default behind a neutral disclosure toggle (it is
-    // not a lane, so no lane color). The open state lives
-    // only in this render, so a late note's re-render
-    // keeps the user's click; a fresh panel starts
-    // collapsed.
-    var blockedOpen = false;
+    // v1.0.99 respin (Michael's Dec 25 2026 22:59 MST
+    // live test): no Blocked lanes accordion of its
+    // own — the notes render as a headed sub-block
+    // inside the bottom summary fold (refreshSummary
+    // appends what this returns, between Button colors
+    // and the urlscan block). The summary fold is the
+    // one click-for-details at the bottom.
     function renderBlockedGroup() {
-      if (!blockedNotes.length) {
-        if (blockedGroupEl) {
-          blockedGroupEl.remove();
-          blockedGroupEl = null;
-        }
-        return;
-      }
-      if (!blockedGroupEl) {
-        blockedGroupEl = h("div", { "class": "sf-blocked-group",
-          "id": "sf-blocked-group" });
-      }
-      clearEl(blockedGroupEl);
-      blockedGroupEl.appendChild(
-        h("hr", { "class": "sf-blocked-rule" }));
-      // The header never claims an action that is not
-      // inside: it names the permission ask only when a
-      // note carrying a permission box (.sf-perm-box) is
-      // among the notes; explanations alone get the
-      // plain line.
+      if (!blockedNotes.length) return null;
+      // The subhead never hides an action that is
+      // inside: it names the permission ask when a
+      // note carrying a permission box (.sf-perm-box)
+      // is among the notes; explanations alone get
+      // the plain heading.
       var hasAsk = false;
       for (var bi = 0; bi < blockedNotes.length; bi++) {
         var bn = blockedNotes[bi];
@@ -2679,49 +2994,86 @@
           break;
         }
       }
-      var bCaret = h("span", { "class": "sf-acc-caret" },
-        blockedOpen ? "\u25BE" : "\u25B8");
-      var bTgl = h("button", {
-        "class": "sf-blocked-toggle", "type": "button",
-        "aria-expanded": blockedOpen ? "true" : "false",
-        "aria-controls": "sf-blocked-body"
-      }, bCaret,
-        h("span", { "class": "sf-blocked-heading" },
-          hasAsk
-            ? "Blocked lanes \u2014 one check needs your " +
-              "permission \u2014 click for details"
-            : "Blocked lanes \u2014 click for details"));
+      var group = h("div",
+        { "class": "sf-blocked-group sf-summary-sub",
+          "id": "sf-blocked-group" });
+      group.appendChild(h("p",
+        { "class": "sf-summary-subhead" },
+        hasAsk
+          ? "Blocked lanes \u2014 one check needs your " +
+            "permission"
+          : "Blocked lanes"));
       var bBody = h("div", { "class": "sf-blocked-body",
         "id": "sf-blocked-body" });
-      bBody.style.display = blockedOpen ? "" : "none";
       blockedNotes.forEach(function (n) {
         bBody.appendChild(n);
       });
-      blockedGroupEl.appendChild(bTgl);
-      blockedGroupEl.appendChild(bBody);
-      if (bTgl.addEventListener) {
-        bTgl.addEventListener("click", function () {
-          blockedOpen = !blockedOpen;
-          bBody.style.display = blockedOpen ? "" : "none";
-          bCaret.textContent = blockedOpen ? "\u25BE" : "\u25B8";
-          bTgl.setAttribute("aria-expanded",
-            blockedOpen ? "true" : "false");
-        });
+      group.appendChild(bBody);
+      return group;
+    }
+    // v1.0.99 respin (WhatsApp specimen): the WhatsApp
+    // truth (lib WHATSAPP_STANDDOWN_NOTE) folds into
+    // Blocked lanes ONCE per panel, however many
+    // WhatsApp rows the message produces (direct wa.me
+    // row + benign whatsapp.com destination + a
+    // redirector that lands there). Later WhatsApp
+    // rows keep their one compact line, pointing at
+    // the full note instead of repeating it. lead is
+    // the text between the bold domain and the note
+    // (" \u2014 " for the row itself, " redirects to
+    // whatsapp.com \u2014 " for a redirector row).
+    var whatsappNoteSeen = false;
+    function addWhatsAppBlockedNote(domain, lead) {
+      var SAw = window.SpamAvenger;
+      if (whatsappNoteSeen) {
+        addBlockedNote(h("p", { "class": "sf-note" },
+          h("b", null, domain),
+          (lead || " \u2014 ") +
+          "WhatsApp click-to-chat; no complaint " +
+          "prepared against WhatsApp (see the WhatsApp " +
+          "note above)"));
+        return;
       }
-      // (Re)appended LAST in the stack: after the PID
-      // section, before the body's "Nothing is sent
-      // automatically" footer — the footer is a body
-      // child, so end-of-stack is exactly that seam.
-      stack.appendChild(blockedGroupEl);
+      whatsappNoteSeen = true;
+      addBlockedNote(h("p", { "class": "sf-note" },
+        h("b", null, domain),
+        (lead || " \u2014 ") +
+        ((SAw && SAw.WHATSAPP_STANDDOWN_NOTE) ||
+          "WhatsApp click-to-chat; no complaint " +
+          "prepared against WhatsApp.")));
+    }
+    function isWhatsAppDomain(domain) {
+      var SAw = window.SpamAvenger;
+      return !!(SAw && SAw.isWhatsAppHost &&
+        SAw.isWhatsAppHost(domain || ""));
+    }
+    // Popularity stand-down fold note (Dec 26 2026):
+    // one plain line per popular domain, in Blocked
+    // lanes — why no registrar/host complaint stands
+    // against it, and which lanes remain.
+    function addPopularBlockedNote(domain, lead) {
+      addBlockedNote(h("p", { "class": "sf-note" },
+        h("b", null, domain),
+        (lead || " \u2014 ") +
+        "a popular legitimate site. This link abuses " +
+        "its service or a page on it, so no registrar " +
+        "or host complaint is prepared against it. " +
+        "Report the sender instead; the FTC and Safe " +
+        "Browsing lanes still apply"));
+    }
+    function isPopularDomain(domain) {
+      var SAp = window.SpamAvenger;
+      return !!(SAp && SAp.isPopularHost &&
+        SAp.isPopularHost(domain || ""));
     }
     function addBlockedNote(noteEl) {
       blockedNotes.push(noteEl);
-      // Mid-render arrivals only collect: materializing now
-      // would strand the group under the lanes the rest of
-      // this synchronous render still appends. The call at
-      // the end of renderResult flips the group live; later
-      // (async) arrivals render into it immediately.
-      if (blockedGroupLive) renderBlockedGroup();
+      // Mid-render arrivals only collect: the summary
+      // rebuild at the end of renderResult picks them
+      // up. Later (async) arrivals refresh the summary
+      // immediately, so the sub-block never lags the
+      // notes it holds.
+      if (blockedGroupLive) refreshSummary();
     }
     var acc = makeAccordion(stack);
     // The Google-report button is built inside the
@@ -3231,15 +3583,10 @@
         // above it is untouched. v1.0.80: a second lane
         // carries emailTo — Alibaba Cloud (its docs list
         // the address as a reporting method and its desk
-        // demonstrably reads it) — so the block's heading
-        // and note are read from the lane's own entry
-        // (emailHeading / emailNote); AWS's entry carries
-        // this block's original text verbatim.
-        // The shape is the registrar email lane's: the
-        // complaint in a box (To / Subject / body — the
-        // full sample rides in the body, as on every email
-        // kit), one green Open-in-Thunderbird button, the send-as
-        // hint, the paste-mode warning. The complaint is
+        // demonstrably reads it).
+        // The shape is the registrar email lane's: one
+        // green Open-in-Thunderbird button (the paste-mode
+        // warning rides only in paste mode). The complaint is
         // RETARGETED: the lane's own object (c) is addressed
         // to whatever abuse contact the RDAP named, and
         // this one must land on the Trust & Safety desk the
@@ -3251,30 +3598,20 @@
         if (formLane.emailTo) {
           var awsMail = { to: formLane.emailTo,
             subject: c.subject, body: c.body };
-          // v1.0.80: the heading and note are the lane's
-          // own (emailHeading / emailNote on its hint
-          // entry) — AWS's entry carries the v1.0.74 text
-          // verbatim, so its panel is unchanged; Alibaba
-          // Cloud's entry carries its desk's words. The
-          // generic fallback below serves any future lane
-          // that sets emailTo without its own text.
-          kitNodes.push(h("b", null,
-            formLane.emailHeading ||
-              ("Or email it instead \u2014 " + formLane.label)));
-          kitNodes.push(h("p", { "class": "sf-note" },
-            formLane.emailNote ||
-              (formLane.label + " also takes this report " +
-               "by email at " + formLane.emailTo + ". The " +
-               "complaint below is the same report, " +
-               "addressed to that desk; the button opens " +
-               "it in Thunderbird, ready to send. The form above " +
-               "stays available either way.")));
-          var emTa = h("textarea",
-            { id: "sf-aws-email-text" });
-          emTa.readOnly = true;
-          emTa.value = "To: " + awsMail.to + "\nSubject: " +
-            awsMail.subject + "\n\n" + awsMail.body;
-          kitNodes.push(emTa);
+          // v1.0.99 respin (Michael, Dec 25 2026 late
+          // live test): the door's face is its button
+          // alone — the "Or email it instead" heading
+          // and the goes-to note above it said what the
+          // button says (the draft preview box was
+          // already unrendered). Who it goes to is one
+          // line in the bottom fold; the draft itself
+          // is readable in the compose. The lane
+          // entries' emailHeading/emailNote strings
+          // retire with the block.
+          addLaneNote("The email door sends the same " +
+            "report to " + formLane.label + " at " +
+            formLane.emailTo + ".");
+          var emNodes = [];
           var emBtnLabel = h("span",
             { "class": "sf-btn-label" },
             "Email " + formLane.label +
@@ -3285,9 +3622,16 @@
           badgeTargets.complaint.els.push(emBtn);
           showGreen = true; // Open in Thunderbird (the email door)
           var emPaste = pasteWarnEl(awsMail);
-          if (emPaste) kitNodes.push(emPaste);
-          kitNodes.push(
+          if (emPaste) emNodes.push(emPaste);
+          emNodes.push(
             h("div", { "class": "sf-actions" }, emBtn));
+          // v1.0.99 panel-clarity: the email door is an
+          // action, so it stands on the face under the
+          // form button; only the kit's detail material
+          // leaves the panel (guide pane's job now).
+          emNodes.forEach(function (n) {
+            kw.appendChild(n);
+          });
           emBtn.addEventListener("click", function () {
             var plan = window.SpamAvenger.fitGivenComplaint(
               accountIndex(), awsMail);
@@ -3314,9 +3658,15 @@
         // the kit material in the one collapsed Report
         // details disclosure, as before.
         if (!gcpGuided) {
-          kw.insertBefore(
-            payloadKitAccordion(kitNodes, "complaint"),
-            kitActions);
+          // v1.0.99 panel-clarity (Michael's ruling,
+          // Dec 25 2026: "Anything that needs details
+          // goes on a kit it goes on the guide panel"):
+          // the kit's "Report details" accordion no
+          // longer renders on the main panel — the
+          // field-by-field guide is the guide pane's
+          // job on the form itself, and eta stays the
+          // button's copy source, unrendered (the
+          // website/payload kits' Dec 21 shape).
           kitSec.panel.appendChild(kw);
         }
       } else {
@@ -3709,7 +4059,22 @@
           !a.spoofDomainSuppressed) {
         var hint = w.formLane === "ovh" ? OVH_FORM_HINT
           : (w.formLane ? HYPER_FORM_HINTS[w.formLane] : null);
-        if (w.formLane && hint) {
+        // v1.0.99 respin: yield before claiming when
+        // the link-host leg (already traced by now)
+        // will render the same form for the same
+        // domain, so the survivor carries the
+        // hosted-page evidence; otherwise claim the
+        // pair so a later payload leg stands down.
+        var wFormDup = false;
+        if (w.formLane && hint && a.linkHost &&
+            !a.linkHostHidden &&
+            String(a.linkHost.domain || "").toLowerCase() ===
+              String(w.domain || "").toLowerCase() &&
+            a.linkHost.formLane === w.formLane) {
+          wFormDup = true;
+        }
+        if (w.formLane && hint && !wFormDup &&
+            claimFormLane(w.formLane, w.domain)) {
           // Form-only website host: the mail lane's form-kit
           // presentation governs — evidence box + one button
           // that copies it and opens the host's own form. The
@@ -3759,7 +4124,8 @@
                 rel: "noopener" }, hint.linkText)));
           }
           var wFormBtnLabel = h("span", { "class": "sf-btn-label" },
-            "Copy evidence & open the " + hint.label + " abuse form");
+            "Copy evidence & open the " + hint.label +
+            " abuse form \u2014 " + (w.domain || ""));
           var wFormBtn = h("button", { id: "sf-open-website-form",
             "class": "sf-btn-blue", "type": "button" }, wFormBtnLabel);
           badgeTargets.website.els.push(wFormBtn);
@@ -3816,6 +4182,10 @@
           // recited what the guide/evidence holds. wEta
           // stays as the button's copy source.
           wFormSec.panel.appendChild(wfw);
+        } else if (w.formLane && hint) {
+          // Deduplicated/yielded: the same form for
+          // this domain stands on the link-host leg.
+          // No second button, no email fallback.
         } else if (a.websiteComplaint) {
           // RC13: FLAT — a one-click green row, not an
           // accordion. The fact rows, explainer note,
@@ -3878,6 +4248,27 @@
       // (runLaneGating suppresses that duplicate). The three
       // shapes mirror the website section's exactly.
       var lh = a.linkHost;
+      // v1.0.99 respin (WhatsApp specimen): a primary
+      // link on a dressing platform (wa.me click-to-
+      // chat, a Facebook page) gets no link-host lane
+      // either — the payload row's Blocked lanes note
+      // is the whole story for that domain.
+      if (lh && window.SpamAvenger &&
+          window.SpamAvenger.dressingForUrls) {
+        var lhUrls = lh.url ? [lh.url]
+          : (a.urls || []).slice(0, 1);
+        if (window.SpamAvenger.dressingForUrls(lhUrls) ||
+            (lh.domain && window.SpamAvenger.dressingForUrls(
+              ["https://" + lh.domain + "/"])) ||
+            (window.SpamAvenger.isPopularHost &&
+             (window.SpamAvenger.isPopularHost(
+                window.SpamAvenger.hostOfUrl
+                  ? window.SpamAvenger.hostOfUrl(lhUrls[0] || "")
+                  : "") ||
+              window.SpamAvenger.isPopularHost(lh.domain || "")))) {
+          lh = null;
+        }
+      }
       if (lh && window.SpamAvenger && window.SpamAvenger.platformForHost) {
         var pLink = window.SpamAvenger.primaryLinkDomain ? window.SpamAvenger.primaryLinkDomain(a) : "";
         var uHost = (lh.url && window.SpamAvenger.hostOfUrl) ? window.SpamAvenger.hostOfUrl(lh.url) : "";
@@ -3890,6 +4281,46 @@
       if (lh && lh.formLane && a.hyperscaler && lh.formLane === a.hyperscaler) {
         lh = null;
       }
+      // v1.0.99 panel-clarity-2 (Michael's httpbin test,
+      // Dec 25 2026): the panel showed "Link site:
+      // httpbin.org" twice with the identical Amazon AWS
+      // form button under each. Determination from the
+      // code: this link-host section and the payload
+      // row's host leg are the SAME report — same domain,
+      // same form, same evidence builder
+      // (buildLinkFormEvidenceFor, hosted-page frame) —
+      // not two desks. When the payload row for this
+      // domain will render its host leg (form or email),
+      // this section stands down; the row's leg is the
+      // one button. The section survives only where the
+      // row renders no host lane (bystander/furniture
+      // rows, platform rows), so no report is lost.
+      // NOTE (same-night respin): this check alone
+      // never fired in real Thunderbird — the payload
+      // trace lands AFTER this render, so
+      // a.payloadDomains is empty here. It stays as a
+      // belt for paths where rows already exist; the
+      // claimFormLane registry is the guard that
+      // actually dedupes across the async gap.
+      if (lh && lh.ip && a.payloadDomains) {
+        var lhDom = String(lh.domain || "").toLowerCase();
+        var SAreg = window.SpamAvenger &&
+          window.SpamAvenger.registrableDomain;
+        if (SAreg) lhDom = SAreg(lhDom) || lhDom;
+        var rowCovers = a.payloadDomains.some(function (pd) {
+          if (!pd || pd.platform || pd.furnitureOnly ||
+              pd.coveredBySender || pd.benign) return false;
+          var pdDom = String(pd.domain || "").toLowerCase();
+          if (SAreg) pdDom = SAreg(pdDom) || pdDom;
+          if (!pdDom || pdDom !== lhDom) return false;
+          if (pd.hostInfo && pd.hostInfo.ip &&
+              pd.hostInfo.formLane && pd.hostFormEvidence) {
+            return true;
+          }
+          return !!pd.hostComplaint;
+        });
+        if (rowCovers) lh = null;
+      }
       // v1.0.98: no lh requirement here — on the hidden
       // path a.linkHost is never set (finishLink is not
       // called), so requiring it made this lane dead in
@@ -3897,7 +4328,30 @@
       // requirement. Found while flattening this lane
       // (Michael's Dec 21 2026 ruling) and pinning it
       // rendering on the face.
-      if (a.linkHostHidden && a.linkCloudflare) {
+      var linkCfDressing = false;
+      try {
+        var SADc = window.SpamAvenger;
+        linkCfDressing = !!(
+          (SADc.isPopularHost && SADc.hostOfUrl &&
+           SADc.primaryLink &&
+           SADc.isPopularHost(
+             SADc.hostOfUrl(SADc.primaryLink(a) || ""))) ||
+          (SADc.dressingForUrls &&
+          (SADc.dressingForUrls(
+             [SADc.primaryLink ? SADc.primaryLink(a) || "" : ""]) ||
+           (a.linkCloudflare &&
+            SADc.dressingForUrls(
+              ["https://" +
+               (a.linkCloudflare.host ||
+                a.linkCloudflare.domain || "") + "/"])))));
+      } catch (e) {}
+      var linkCfDomain = (a.linkHostHidden && a.linkCloudflare &&
+          !linkCfDressing)
+        ? claimCloudflareDomain(
+            (a.linkCloudflare && a.linkCloudflare.domain) ||
+            (a.linkCloudflare && a.linkCloudflare.host) || "")
+        : null;
+      if (a.linkHostHidden && a.linkCloudflare && linkCfDomain) {
         // v1.0.92: the link host hides behind Cloudflare
         // and its origin never leaked — but Cloudflare
         // itself is a door. Its abuse form forwards the
@@ -3954,7 +4408,7 @@
         // guide on the form carries the full text.
         var cfEta = { value: cfEvidence };
         var cfBtnLabel = h("span", { "class": "sf-btn-label" },
-          "Copy evidence & open the Cloudflare abuse form");
+          cloudflareBtnLabel(linkCfDomain));
         var cfBtn = h("button", { id: "sf-open-cf-form",
           "class": "sf-btn-blue", "type": "button" }, cfBtnLabel);
         badgeTargets.linkhost.els.push(cfBtn);
@@ -4000,13 +4454,19 @@
         cfw.appendChild(
           h("div", { "class": "sf-actions" }, cfBtn));
         cfSec.el.appendChild(cfw);
-      } else if (a.linkHostHidden) {
+      } else if (a.linkHostHidden && !a.linkCloudflare &&
+          !linkCfDressing) {
         placeGateNote("Link host complaint:",
           window.SpamAvenger.HOST_HIDDEN_EXPLANATION);
       } else if (lh && lh.ip) {
         var lHint = lh.formLane === "ovh" ? OVH_FORM_HINT
           : (lh.formLane ? HYPER_FORM_HINTS[lh.formLane] : null);
-        if (lh.formLane && lHint) {
+        // Claim the (form + domain) pair: the payload
+        // row for this site renders later (its trace
+        // rides behind this render) and must not put
+        // up the identical button a second time.
+        if (lh.formLane && lHint &&
+            claimFormLane(lh.formLane, lh.domain)) {
           var lFormSec = flatLaneSection("sf-sec-linkhost",
             null);
           // Public 1.0.72 release (internal build .73): the
@@ -4058,7 +4518,8 @@
                 rel: "noopener" }, lHint.linkText)));
           }
           var lFormBtnLabel = h("span", { "class": "sf-btn-label" },
-            "Copy evidence & open the " + lHint.label + " abuse form");
+            "Copy evidence & open the " + lHint.label +
+            " abuse form \u2014 " + (lh.domain || ""));
           var lFormBtn = h("button", { id: "sf-open-link-form",
             "class": "sf-btn-blue", "type": "button" }, lFormBtnLabel);
           badgeTargets.linkhost.els.push(lFormBtn);
@@ -4185,10 +4646,19 @@
             lKitNodes.push(lfWrap);
           }
           lfw.appendChild(lActions);
-          lfw.insertBefore(
-            payloadKitAccordion(lKitNodes, "linkhost"),
-            lActions);
+          // v1.0.99 panel-clarity: no "Report details"
+          // accordion on the main panel (Michael's
+          // Dec 25 2026 ruling) — this was the fold
+          // sitting under "Report to FTC" in his
+          // screenshot, belonging to the AWS form below
+          // it. The guide pane on the form carries the
+          // field details; lEta stays the copy source.
           lFormSec.el.appendChild(lfw);
+        } else if (lh.formLane && lHint) {
+          // Deduplicated: this form for this domain
+          // already stands on the website leg. No
+          // second button, no email fallback to the
+          // same desk.
         } else if (a.linkComplaint) {
           var lSec = flatLaneSection("sf-sec-linkhost",
             null);
@@ -5008,9 +5478,12 @@
             });
             rKitNodes.push(gwrap);
           }
-          regKitDisclosure = payloadKitAccordion(
-            rKitNodes, "registrar");
-          rw.insertBefore(regKitDisclosure, rActions);
+          // v1.0.99 panel-clarity: no "Report details"
+          // accordion on the main panel (Michael's
+          // Dec 25 2026 ruling) — the guide pane on the
+          // registrar's form carries the field details;
+          // rEta stays the button's copy source.
+          regKitDisclosure = null;
         }
         // v1.0.80: a form lane whose desk still reads
         // email (the lane's emailStays — today Alibaba
@@ -5038,12 +5511,8 @@
           // form lane there is no disclosure and the
           // row renders as before (in the flat case rw
           // is a detached scratch div anyway).
-          if (regKitDisclosure) {
-            regKitDisclosure.lastChild.appendChild(
-              mkRow("Abuse contact", ri.registrarAbuse));
-          } else {
-            rw.appendChild(mkRow("Abuse contact", ri.registrarAbuse));
-          }
+          details.appendChild(
+            mkRow("Abuse contact", ri.registrarAbuse));
         }
         if ((!regFormLane || regEmailStays) && a.registrarComplaint) {
           // RC13: the email door is its own flat green row
@@ -5126,35 +5595,28 @@
         window.SpamAvenger.build12321Complaint)
         ? window.SpamAvenger.build12321Complaint(a) : null;
       if (cnCase && cnComplaint) {
-        var cnSec = acc.section("sf-sec-12321",
+        // v1.0.99 respin (Michael, Dec 25 2026 late
+        // live test): button only on the face — the
+        // "Report to 12321" heading, the two explainer
+        // notes and the draft-preview box above the
+        // button said what the button says. The
+        // trigger fact and who it goes to are one line
+        // in the bottom fold; the draft is readable in
+        // the compose.
+        addLaneNote("This message points at Chinese " +
+          "infrastructure: " + cnCase.domain + " \u2014 " +
+          cnCase.reason + ". The 12321 report goes to " +
+          cnComplaint.to + " with the original message " +
+          "attached; their system reads the sending IP " +
+          "from it and blacklists it.");
+        var cnRow = acc.actionRow("sf-sec-12321",
           "sf-btn-green",
-          "Report to 12321 \u2014 China\u2019s spam " +
-          "reporting center");
-        badgeTargets["12321"] = { els: [cnSec.toggle] };
-        placeAbovePid(cnSec);
-        var cnw = h("div", { "class": "sf-complaint" });
-        cnw.appendChild(h("p", { "class": "sf-note" },
-          "This message points at Chinese infrastructure: " +
-          cnCase.domain + " \u2014 " + cnCase.reason + "."));
-        cnw.appendChild(h("p", { "class": "sf-note" },
-          "12321 takes spam reports by email: the original " +
-          "message goes as an attachment, and their system " +
-          "reads the sending IP from it and blacklists it. " +
-          "No account and no Chinese phone number are " +
-          "needed. The button below opens the report in " +
-          "Thunderbird with the original message attached."));
-        var cnTa = h("textarea", { id: "sf-12321-text" });
-        cnTa.readOnly = true;
-        cnTa.value = "To: " + cnComplaint.to +
-          "\nSubject: " + cnComplaint.subject + "\n\n" +
-          cnComplaint.body;
-        cnw.appendChild(cnTa);
-        var cnBtn = h("button", { id: "sf-12321-compose",
-          "class": "sf-btn-green" },
-          h("span", { "class": "sf-btn-label" },
-            "Email 12321 \u2014 open in Thunderbird, " +
-            "original attached, just click Send"));
-        badgeTargets["12321"].els.push(cnBtn);
+          "Email 12321 \u2014 open in Thunderbird, " +
+          "original attached, just click Send",
+          function () {}, "sf-12321-compose", "");
+        badgeTargets["12321"] = { els: [cnRow.toggle] };
+        placeRowAbovePid(cnRow);
+        var cnBtn = cnRow.toggle;
         cnBtn.addEventListener("click", function () {
           recordLaunched("12321");
           applyLaunchedBadge("12321", Date.now());
@@ -5169,9 +5631,6 @@
             emlFilename: "original-message.txt"
           }).catch(function () {});
         });
-        cnw.appendChild(h("div", { "class": "sf-actions" },
-          cnBtn));
-        cnSec.panel.appendChild(cnw);
       }
       // Public 1.0.73 release (queued-icann-escalation.md):
       // the ICANN escalation offer for THIS registrar, when
@@ -5194,50 +5653,60 @@
       // says it is attached, so it is. The lane records
       // its launch like every green lane.
       if (notice) {
-        var nSec = acc.section("sf-sec-spoofnotice",
-          "sf-btn-green",
-          "Notify the spoofed domain \u2014 ready to send");
-        badgeTargets.spoofnotice = { els: [nSec.toggle] };
-        placeAbovePid(nSec);
-        var nw = h("div", { "class": "sf-complaint" });
+        // v1.0.99 respin (Michael, Dec 25 2026 late
+        // live test, mmmgroup specimen): button only
+        // on the face. The "Notify the spoofed domain
+        // \u2014 ready to send" heading, the goes-to line
+        // and the monospace draft-preview box above
+        // the button are deleted \u2014 the button says
+        // it, and the draft is readable in the compose
+        // it opens. Who it goes to is one short line
+        // in the bottom fold (the GoDaddy deflector
+        // hint rides there too); the generated compose
+        // is unchanged, full draft, same recipients.
         if (noticePlan.ownerEmail) {
-          nw.appendChild(h("p", { "class": "sf-note" },
-            "Goes to the domain's registrar (" +
-            (noticePlan.registrarAbuse || "") + ") and to " +
-            "the owner, at the address found in " +
-            (noticePlan.ownerRoute === "registration record"
-              ? "the domain's registration record."
-              : "the domain's own website.")));
+          addLaneNote("The spoofed-domain notice goes " +
+            (noticePlan.registrarAbuse
+              ? "to the domain's registrar (" +
+                noticePlan.registrarAbuse + ") and to "
+              : "to ") +
+            "the owner (" + noticePlan.ownerEmail +
+            "), at the " +
+            (noticePlan.ownerRoute ===
+                "the domain's DMARC record"
+              ? "contact address the domain publishes " +
+                "for mail problems."
+              : "address found in " +
+                (noticePlan.ownerRoute ===
+                    "registration record"
+                  ? "the domain's registration record."
+                  : "the domain's own website.")));
         } else {
-          nw.appendChild(h("p", { "class": "sf-note" },
-            "No reachable address for the domain's owner " +
-            "was found \u2014 this goes to the domain's " +
-            "registrar alone, and the registrar can pass " +
-            "it on."));
+          addLaneNote("The spoofed-domain notice goes " +
+            "to the domain's registrar (" +
+            noticePlan.registrarAbuse + ") alone \u2014 " +
+            "no reachable address for the domain's " +
+            "owner was found, and the registrar can " +
+            "pass it on.");
         }
         if (noticePlan.registrarAbuse &&
             /@godaddy\.com$/i.test(noticePlan.registrarAbuse)) {
-          nw.appendChild(h("p", { "class": "sf-note" },
-            "GoDaddy does not monitor its abuse mailbox " +
-            "\u2014 it sends reporters to its Abuse " +
-            "Reporting Form instead, and its WHOIS page " +
-            "for a domain carries a form for contacting " +
-            "the domain's owner. The email is still worth " +
-            "sending for the record; the forms are where " +
-            "action comes from."));
+          addLaneNote("GoDaddy does not monitor its " +
+            "abuse mailbox \u2014 it sends reporters to " +
+            "its Abuse Reporting Form instead, and its " +
+            "WHOIS page for a domain carries a form for " +
+            "contacting the domain's owner. The email " +
+            "is still worth sending for the record; the " +
+            "forms are where action comes from.");
         }
-        var nTa = h("textarea", { id: "sf-spoofnotice-text" });
-        nTa.readOnly = true;
-        nTa.value = "To: " + notice.to.join(", ") +
-          "\nSubject: " + notice.subject + "\n\n" + notice.body;
-        nw.appendChild(nTa);
-        var nBtn = h("button", { id: "sf-spoofnotice-compose",
-          "class": "sf-btn-green" },
-          h("span", { "class": "sf-btn-label" },
-            "Notify the spoofed domain \u2014 open in " +
-            "Thunderbird, just click Send"));
-        badgeTargets.spoofnotice.els.push(nBtn);
-        nBtn.addEventListener("click", function () {
+        var nRow = acc.actionRow("sf-sec-spoofnotice",
+          "sf-btn-green",
+          "Notify the spoofed domain \u2014 open in " +
+          "Thunderbird, just click Send",
+          function () {}, "sf-spoofnotice-compose", "");
+        badgeTargets.spoofnotice = { els: [nRow.toggle] };
+        placeRowAbovePid(nRow);
+        nRow.toggle.addEventListener("click", function () {
           recordLaunched("spoofnotice");
           applyLaunchedBadge("spoofnotice", Date.now());
           var api = typeof browser !== "undefined"
@@ -5251,8 +5720,6 @@
             emlFilename: "original-message.txt"
           }).catch(function () {});
         });
-        nw.appendChild(h("div", { "class": "sf-actions" }, nBtn));
-        nSec.panel.appendChild(nw);
       }
       // v1.0.95: false registration data on the SENDER
       // domain — the same leg the payload rows carry,
@@ -5430,14 +5897,13 @@
     // tracePayloadDomains builds the rows; this renders
     // them). It renders when the payload trace lands, above
     // the PID section, under the same staleness guard as
-    // every async section. The redirect walk runs on
-    // its own when the section renders (v1.0.98,
-    // Michael's ruling Dec 21 2026 — the click-only
-    // hoop is gone), gated by the network-lookups
-    // opt-in and once per message; there is no walk
-    // button and no re-walk — the panel never
-    // mentions the walk (Michael's ruling, Dec 21
-    // 2026). The walk itself just records hops in
+    // every async section. The redirect walk runs
+    // only for a link the user clicks (v1.0.99,
+    // per-link permission after ATN rejected 1.0.98's
+    // automatic walk), gated by the network-lookups
+    // opt-in; each link is listed with its own
+    // button and nothing is fetched on panel open.
+    // The walk itself just records hops in
     // the background worker (nothing rendered, nothing
     // executed), and its finds are traced and slotted
     // into the same row sequence where their
@@ -5821,7 +6287,12 @@
       var btn = h("button", { "class": "sf-btn-green",
         "type": "button" },
         h("span", { "class": "sf-btn-label" },
+          // v1.0.99 panel-clarity: name the site too —
+          // "Email Cloudflare, Inc." alone never said
+          // which domain the complaint is about.
           "Email " + (recipient || "the abuse desk") +
+          (launchKey && launchKey.split("|")[0]
+            ? " about " + launchKey.split("|")[0] : "") +
           " \u2014 open in Thunderbird, " + (paste
             ? "Ctrl+A, Ctrl+V, Send"
             : "just click Send")));
@@ -5861,20 +6332,19 @@
       // still split domain and lane across two lines,
       // the owner's original complaint), and dressing
       // rows return null before any of this (below).
-      function collapseNotes(nodes) {
-        return payloadKitAccordion(nodes, key + "-note",
-          pd.domain + " \u2014 click for details");
-      }
-      var viaNodes = [];
+      // v1.0.99 panel-diet (Michael, Dec 25 2026
+      // 22:41 MST): no-lane explanations leave the
+      // face for the Blocked lanes sub-block — the
+      // dressing/redirector precedent. Covered,
+      // furniture and benign rows fold there as one
+      // labeled line each and render nothing here.
       if (pd.coveredBySender) {
-        var covNodes = viaNodes.slice();
-        covNodes.push(h("p", { "class": "sf-note" },
-          "This is the sender\u2019s own domain \u2014 the " +
-          "message\u2019s links live here too, and its " +
-          "registrar and host lanes are the ones above. " +
-          "Nothing is duplicated for it here."));
-        wrap.appendChild(collapseNotes(covNodes));
-        return wrap;
+        addBlockedNote(h("p", { "class": "sf-note" },
+          h("b", null, pd.domain),
+          " \u2014 the sender\u2019s own domain; its " +
+          "registrar and host lanes are the ones " +
+          "above, nothing duplicated here"));
+        return null;
       }
       // v1.0.98 (link-type fix): a furniture-only row —
       // the domain appears in the message only as an
@@ -5884,25 +6354,33 @@
       // instead of letting its first URL stand under an
       // "Advertised in the message" line.
       if (pd.furnitureOnly) {
-        var furNodes = viaNodes.slice();
-        furNodes.push(h("p", { "class": "sf-note" },
-          "This domain appears in the message only as " +
-          "page furniture \u2014 an image the message " +
-          "loads, or a structural reference \u2014 not a " +
-          "page it sends its readers to. It stays in " +
-          "the evidence, but no complaint was prepared " +
-          "against it."));
-        wrap.appendChild(collapseNotes(furNodes));
-        return wrap;
+        addBlockedNote(h("p", { "class": "sf-note" },
+          h("b", null, pd.domain),
+          " \u2014 page furniture only (an image or " +
+          "structural reference), not a page the " +
+          "message sends readers to; no complaint " +
+          "prepared"));
+        return null;
       }
       if (pd.benign) {
-        var benNodes = viaNodes.slice();
-        benNodes.push(h("p", { "class": "sf-note" },
-          "A major platform \u2014 the link\u2019s decoy " +
-          "destination, not part of the operation. No " +
-          "complaint was prepared against it."));
-        wrap.appendChild(collapseNotes(benNodes));
-        return wrap;
+        // WhatsApp destination: the generic decoy
+        // one-liner is not the truth here — the link
+        // abuses click-to-chat, and the fold says so.
+        if (isWhatsAppDomain(pd.domain) ||
+            isWhatsAppDomain(pd.host)) {
+          addWhatsAppBlockedNote(pd.domain);
+          return null;
+        }
+        if (pd.popular || isPopularDomain(pd.host) ||
+            isPopularDomain(pd.domain)) {
+          addPopularBlockedNote(pd.domain);
+          return null;
+        }
+        addBlockedNote(h("p", { "class": "sf-note" },
+          h("b", null, pd.domain),
+          " \u2014 a major platform, the link\u2019s " +
+          "decoy destination; no complaint prepared"));
+        return null;
       }
       // v1.0.96 (RC01): the brand-tracker stand-down —
       // when the row's links ride a first-party brand
@@ -5945,6 +6423,10 @@
               })()
             : null);
       if (dressingHit) {
+        if (dressingHit.name === "WhatsApp") {
+          addWhatsAppBlockedNote(pd.domain);
+          return null;
+        }
         addBlockedNote(h("p", { "class": "sf-note" },
           h("b", null, pd.domain),
           " \u2014 " + dressingHit.kind + " dressing, " +
@@ -5968,11 +6450,92 @@
         // prepared" — misleading, because a complaint IS
         // prepared, for the destination. The line now
         // names where the complaint goes.
+        // v1.0.99 respin (WhatsApp specimen): when the
+        // destination itself stood down — WhatsApp
+        // click-to-chat, another dressing platform, a
+        // benign major platform — no complaint goes
+        // there, and the note must not say one does.
+        var destDom = pd.redirectsTo.domain;
+        if (isWhatsAppDomain(destDom)) {
+          addWhatsAppBlockedNote(pd.domain,
+            " redirects to " + destDom + " \u2014 ");
+          return null;
+        }
+        var destStoodDown = false;
+        var destPopular = false;
+        try {
+          destPopular = !!(
+            SA.isPopularHost &&
+            SA.isPopularHost(
+              (SA.hostOfUrl && pd.redirectsTo.targetUrl
+                ? SA.hostOfUrl(pd.redirectsTo.targetUrl)
+                : destDom)));
+          destStoodDown = destPopular || !!(
+            (SA.dressingForUrls &&
+             SA.dressingForUrls(
+               [pd.redirectsTo.targetUrl ||
+                ("https://" + destDom + "/")])) ||
+            (SA.isBenignRedirectDomain &&
+             SA.isBenignRedirectDomain(destDom)));
+        } catch (e) {}
+        if (destPopular) {
+          addPopularBlockedNote(pd.domain,
+            " redirects to " + destDom + " \u2014 ");
+          return null;
+        }
+        if (destStoodDown) {
+          addBlockedNote(h("p", { "class": "sf-note" },
+            h("b", null, pd.domain),
+            " redirects to " + destDom +
+            " \u2014 a major platform; no complaint " +
+            "prepared for it"));
+          return null;
+        }
         addBlockedNote(h("p", { "class": "sf-note" },
           h("b", null, pd.domain),
-          " redirects to " + pd.redirectsTo.domain +
-          ", complaint goes to " + pd.redirectsTo.domain));
+          " redirects to " + destDom +
+          ", complaint goes to " + destDom));
         return null;
+      }
+      // v1.0.99 respin (popularity stand-down, Dec 26
+      // 2026): a popular legitimate destination/link
+      // domain (Tranco top-5,000 — telegram.org,
+      // paypal.com) folds into Blocked lanes with the
+      // reason; no registrar/host/platform lane and no
+      // "report this one" heading, reached directly or
+      // as a walk destination. Tenant platform rows
+      // are exempt inside isPopularHost and never land
+      // here. The row's walk button still stands (a
+      // popular shortener like bit.ly must stay
+      // walkable to its real destination).
+      if (!pd.platform &&
+          (pd.popular || isPopularDomain(pd.host) ||
+           isPopularDomain(pd.domain))) {
+        addPopularBlockedNote(pd.domain);
+        return null;
+      }
+      // v1.0.99 panel-diet (Michael, Dec 25 2026
+      // 22:41 MST live test): "Site the link points
+      // to: <domain>" headings are DELETED from the
+      // face — the buttons already name the domain.
+      // Only a walked destination keeps its heading,
+      // "Real destination site: X — report this
+      // one" (New-tagged; saSplitPayloadLegs repeats
+      // it on each split leg via data-heading).
+      if (pd.viaRedirect) {
+        var domainHeading = "Real destination site: " +
+          pd.domain + " \u2014 report this one";
+        wrap.setAttribute("data-heading", domainHeading);
+        if (pd.__saNew) wrap.setAttribute("data-new", "1");
+        var headEl = h("b",
+          { "class": "sf-leg-heading sf-domain-heading" });
+        if (pd.__saNew) {
+          headEl.appendChild(h("span",
+            { "class": "sf-new-tag" }, "New"));
+        }
+        headEl.appendChild(
+          document.createTextNode(domainHeading));
+        wrap.appendChild(headEl);
       }
       // v1.0.98 panel cleanup (Michael's ruling, Dec
       // 21 2026): ONE heading per domain; the legs
@@ -6031,13 +6594,15 @@
           { "class": "sf-platform-line" },
           "This is a " + plat.name + " subdomain. " +
           "Report to " + plat.name + "."));
-        if (plat.lane === "cloudflare") {
+        var platCfDomain = plat.lane === "cloudflare"
+          ? claimCloudflareDomain(pd.domain) : null;
+        if (plat.lane === "cloudflare" && platCfDomain) {
           var pcfEvidence = SA.buildPayloadCloudflareEvidence
             ? (SA.buildPayloadCloudflareEvidence(a, pd) || "")
             : "";
           var pcfBtnLabel = h("span",
             { "class": "sf-btn-label" },
-            "Copy evidence & open the Cloudflare abuse form");
+            cloudflareBtnLabel(platCfDomain));
           var pcfBtn = h("button", { "class": "sf-btn-blue",
             "type": "button" }, pcfBtnLabel);
           payloadCfCopyOpen(pcfBtn, pcfBtnLabel, pcfEvidence, pd);
@@ -6045,25 +6610,23 @@
             h("div", { "class": "sf-actions" }, pcfBtn));
         } else if (plat.lane && HYPER_FORM_HINTS[plat.lane]) {
           var pHint = HYPER_FORM_HINTS[plat.lane];
-          wrap.appendChild(h("p", { "class": "sf-note" },
-            plat.name + " takes abuse reports through its " +
-            "own form. The box holds the report for this " +
-            "page \u2014 the button copies it and opens the " +
-            "form; paste it in and submit the form " +
-            "yourself."));
+          // v1.0.99 respin (Michael, Dec 25 2026 late
+          // live test): the note, the evidence-preview
+          // box and the form link that stood above
+          // this button are deleted \u2014 the button
+          // says it, and the guide on the form carries
+          // the text. pTa stays unrendered as the
+          // button's copy source, the other kits'
+          // shape. (The "Platform" heading and his one
+          // line above stay: his Dec 21 ruling.)
           var pTa = h("textarea",
             { id: "sf-payload-platform-evidence-" + key });
           pTa.readOnly = true;
           pTa.value = pd.platformFormEvidence || "";
-          wrap.appendChild(pTa);
-          wrap.appendChild(h("p", { "class": "sf-fine" },
-            "Abuse form: ",
-            h("a", { href: pHint.url, target: "_blank",
-              rel: "noopener" }, pHint.linkText)));
           var pBtnLabel = h("span",
             { "class": "sf-btn-label" },
             "Copy evidence & open the " + pHint.label +
-            " abuse form");
+            " abuse form \u2014 " + pd.domain);
           var pBtn = h("button", { "class": "sf-btn-blue",
             "type": "button" }, pBtnLabel);
           // v1.0.96 (RC01): an AWS platform door stashes
@@ -6282,10 +6845,13 @@
             pd.domain + "|registrar",
             ri.registrar || "the registrar"));
         } else {
-          wrap.appendChild(h("p", { "class": "sf-note" },
-            "The registrar publishes no abuse contact " +
-            "\u2014 no registrar complaint could be " +
-            "prepared for this domain."));
+          // Panel-diet: dead-end explanation moves to
+          // Blocked lanes, off the face.
+          addBlockedNote(h("p", { "class": "sf-note" },
+            h("b", null, pd.domain),
+            " \u2014 The registrar publishes no abuse " +
+            "contact \u2014 no registrar complaint " +
+            "could be prepared for this domain."));
         }
       }
       // v1.0.95: the false-WHOIS leg — when this row's
@@ -6376,11 +6942,12 @@
           pd.hostInfo.formLane === pd.platform.lane)));
       if (hostLaneDup) {
         appendHostFold(pd.hostInfo);
-        wrap.appendChild(h("p", { "class": "sf-note" },
-          "This host is the same desk as the platform " +
-          "report above \u2014 one desk, one report; the " +
-          "form kit above covers it."));
-      } else if (pd.hostCloudflare) {
+        addBlockedNote(h("p", { "class": "sf-note" },
+          h("b", null, pd.domain),
+          " \u2014 host is the same desk as the " +
+          "platform report; one desk, one report"));
+      } else if (pd.hostCloudflare &&
+          claimCloudflareDomain(pd.domain)) {
         // v1.0.96 (RC04): no note here — the "Cloudflare
         // hides the real host" line floated between the
         // lane above's button and this lane's button, so
@@ -6390,21 +6957,24 @@
           ? (SA.buildPayloadCloudflareEvidence(a, pd) || "")
           : "";
         var cBtnLabel = h("span", { "class": "sf-btn-label" },
-          "Copy evidence & open the Cloudflare abuse form");
+          cloudflareBtnLabel(pd.domain));
         var cBtn = h("button", { "class": "sf-btn-blue",
           "type": "button" }, cBtnLabel);
         payloadCfCopyOpen(cBtn, cBtnLabel, cfEvidence, pd);
         wrap.appendChild(
           h("div", { "class": "sf-actions" }, cBtn));
       } else if (pd.hostHidden) {
-        wrap.appendChild(h("p", { "class": "sf-note" },
+        addBlockedNote(h("p", { "class": "sf-note" },
+          h("b", null, pd.domain),
+          " \u2014 " +
           window.SpamAvenger.HOST_HIDDEN_EXPLANATION));
       } else if (pd.hostIsMailDesk) {
-        wrap.appendChild(h("p", { "class": "sf-note" },
-          "Hosted on the same network, with the same " +
-          "abuse desk, as the mail host complaint above " +
-          "\u2014 one desk, one complaint; no second one " +
-          "was prepared."));
+        addBlockedNote(h("p", { "class": "sf-note" },
+          h("b", null, pd.domain),
+          " \u2014 hosted on the same network, with " +
+          "the same abuse desk, as the mail host " +
+          "complaint; one desk, one complaint, no " +
+          "second one prepared"));
       } else if (pd.hostInfo && pd.hostInfo.ip) {
         var hi = pd.hostInfo;
         var hint = hi.formLane === "ovh" ? OVH_FORM_HINT
@@ -6413,7 +6983,13 @@
         // report text in hand — an evidence box without
         // the evidence is the blank wall above, whatever
         // lane shape produced it.
-        if (hi.formLane && hint && pd.hostFormEvidence) {
+        // v1.0.99 respin: claim the (form + domain)
+        // pair — the link-host section rendered this
+        // identical button before the payload trace
+        // landed (Michael's httpbin screenshots), so
+        // this leg stands down whole on a lost claim.
+        if (hi.formLane && hint && pd.hostFormEvidence &&
+            claimFormLane(hi.formLane, pd.domain)) {
           var hKit = [h("p", { "class": "sf-note" },
             "This host takes abuse reports only through " +
             "its own form. The box holds the report for " +
@@ -6434,7 +7010,7 @@
           appendHostFold(hi, hKit);
           var hBtnLabel = h("span", { "class": "sf-btn-label" },
             "Copy evidence & open the " + hint.label +
-            " abuse form");
+            " abuse form \u2014 " + pd.domain);
           var hBtn = h("button", { "class": "sf-btn-blue",
             "type": "button" }, hBtnLabel);
           // v1.0.96 (RC01): an AWS host door stashes the
@@ -6448,6 +7024,13 @@
             { urls: pd.url ? [pd.url] : null });
           wrap.appendChild(
             h("div", { "class": "sf-actions" }, hBtn));
+        } else if (hi.formLane && hint &&
+            pd.hostFormEvidence) {
+          // Deduplicated: this form for this domain
+          // already stands on the link-host (or
+          // website) leg. No second button, no email
+          // fallback to the same desk, no repeated
+          // heading over an identical action.
         } else if (pd.hostComplaint) {
           appendHostFold(hi);
           wrap.appendChild(payloadEmailBlock(pd.hostComplaint,
@@ -6455,15 +7038,29 @@
             hi.org || "the host"));
         } else {
           appendHostFold(hi);
-          wrap.appendChild(h("p", { "class": "sf-note" },
-            "The host publishes no abuse contact \u2014 no " +
-            "hosting complaint could be prepared for " +
-            "this domain."));
+          addBlockedNote(h("p", { "class": "sf-note" },
+            h("b", null, pd.domain),
+            " \u2014 The host publishes no abuse " +
+            "contact \u2014 no hosting complaint could " +
+            "be prepared for this domain."));
         }
+      } else if (!sfNetLookupsAllowed) {
+        // v1.0.99 panel-clarity-2 (Michael's live test,
+        // Dec 25 2026): with lookups OFF this line claimed
+        // httpbin.org "does not resolve to a website" —
+        // an unchecked assertion dressed as a finding,
+        // the SPF/DMARC bug class. Unchecked says
+        // unchecked.
+        addBlockedNote(h("p", { "class": "sf-note" },
+          h("b", null, pd.domain),
+          " \u2014 This site wasn't checked \u2014 " +
+          "network lookups are off. Enable lookups " +
+          "above to check who hosts it."));
       } else {
-        wrap.appendChild(h("p", { "class": "sf-note" },
-          "This domain does not resolve to a website " +
-          "\u2014 there is no host to report."));
+        addBlockedNote(h("p", { "class": "sf-note" },
+          h("b", null, pd.domain),
+          " \u2014 This domain does not resolve to a " +
+          "website \u2014 there is no host to report."));
       }
       } // end of the host leg (dressing guard)
       // --- the Netcraft leg (RC12) ---
@@ -6570,18 +7167,14 @@
             h("div", { "class": "sf-actions" }, nBtn));
         }
       }
-      // v1.0.98 parity fix: the urlscan link-out,
-      // Gmail's shape — one fine line at the row's
-      // foot linking urlscan.io's public search for
-      // this domain. This build never rendered it, so
-      // Michael's Thunderbird panel lacked the line
-      // Gmail showed under the destination legs.
-      // LINK-OUT ONLY: no API submission, no key.
-      wrap.appendChild(h("p", { "class": "sf-fine" },
-        "urlscan.io: ",
-        h("a", { href: "https://urlscan.io/search/#domain:" +
-            pd.domain, target: "_blank", rel: "noopener" },
-          "Search scans for " + pd.domain + " \u2197")));
+      // v1.0.99 respin (Michael's Dec 25 21:50 MST
+      // live test): the urlscan.io line that stood
+      // here at the row's foot — bare service name
+      // between the blue buttons, meaning nothing to
+      // a regular user — is DELETED from the face.
+      // It lives in the collapsed "What all this
+      // means" summary now, with the note explaining
+      // what urlscan.io is (see refreshSummary).
       return wrap;
     }
     function renderPayloadSection() {
@@ -6627,8 +7220,8 @@
       // the redirect resolver below replaces a stood-down
       // row's element in place when the walk lands.
       // v1.0.98 (the flatten — Michael's ruling, Dec 21
-      // 2026): now that the walk runs on its own, a
-      // destination it finds is an ordinary payload
+      // 2026): a destination the walk finds is an
+      // ordinary payload
       // domain, and its row takes its place in this
       // same sequence — where the redirecting row
       // stood, or right after it when that row still
@@ -6636,9 +7229,7 @@
       // output. rowOrder is the sequence; placeRowEl
       // slots a destination into it and re-appends the
       // elements in order (moving nodes keeps their
-      // state and listeners). The walk itself is
-      // invisible: no footer, no button, no status
-      // (Michael's ruling, Dec 21 2026).
+      // state and listeners).
       var rowEls = {};
       var rowOrder = [];
       var destParent = {};
@@ -6674,34 +7265,81 @@
         }
       });
       w.appendChild(rowsBox);
-      // v1.0.98 tidy (Michael's ruling, Dec 21 2026,
-      // walking Gmail RC11): the whole "Redirects
-      // walked — click for details" fold is DELETED —
-      // status line, re-walk button, explainer, all of
-      // it. "We automatically walk them don't think we
-      // need that button. In fact I don't think we need
-      // that whole accordion. Walking the redirects is
-      // something the add on does behind the scenes to
-      // produce things it's a mechanics of the add on.
-      // Explaining it to the user is pointless." The
-      // walk keeps auto-running exactly as before
-      // (lookups opt-in, once per message); the panel
-      // never mentions it, and the re-walk capability
-      // is gone entirely — his explicit call. The
-      // running flag is the old button's disabled
-      // guard, kept so a second fire can never stack
-      // on a walk already in flight.
-      var walkRunning = false;
-      function runWalk() {
-        if (walkRunning) return;
-        walkRunning = true;
-        var urls = (a.urls || []).slice(0, 10);
-        var jobs = urls.map(function (u) {
-          return saBg({ kind: "walk", url: u }, 45000);
-        });
-        Promise.all(jobs).then(function (resps) {
+      // v1.0.99 (ATN rejection of 1.0.98, reviewer John
+      // Bieling, Dec 25 2026; Michael's ruling same
+      // day): NO automatic walk. A message link can be
+      // a one-time download or a 2FA confirmation, so
+      // no link is fetched on panel open — each link
+      // is listed with its own button, and only the
+      // link the user clicks is walked. The lookups
+      // opt-in still gates the whole thing.
+      var walkRunning = {};
+      function runWalk(url, btn, labelEl, statusEl) {
+        if (!url || walkRunning[url]) return;
+        walkRunning[url] = true;
+        if (btn) btn.disabled = true;
+        if (labelEl) labelEl.textContent = "Following this link\u2026";
+        if (statusEl) statusEl.textContent = "";
+        // v1.0.99 respin (Michael's live test, Dec 25
+        // 2026): a walk click that found nothing said
+        // nothing — tinyurl.com answered 403 (Cloudflare
+        // refusing non-browser fetches; no allowed
+        // header changes that) and the panel just
+        // relabeled the button. Every outcome now
+        // reports in plain words under the button.
+        function walkDomainOf(u) {
+          var host = SA.hostOfUrl ? SA.hostOfUrl(u) : u;
+          return (SA.registrableDomain &&
+            SA.registrableDomain(host)) || host || u;
+        }
+        // Panel-diet: a successful walk's benefit
+        // sentence leaves the face (the New-tagged
+        // destination heading says it); the summary
+        // keeps one short factual line. Blocked /
+        // no-redirect / failure outcomes still report
+        // on the face exactly as before (outcome
+        // honesty) — those call reportWalk(text)
+        // with no second argument.
+        // v1.0.99 respin (WhatsApp specimen): a walk
+        // landing on a stood-down platform destination
+        // says no complaint was prepared for it, in the
+        // same breath as the redirect fact — the outcome
+        // line never leaves whatsapp.com standing as
+        // the implied report target.
+        function stoodDownClause(domain) {
+          if (isWhatsAppDomain(domain)) {
+            return " No complaint prepared against " +
+              "WhatsApp \u2014 see Blocked lanes.";
+          }
+          try {
+            if (SA.isPopularHost &&
+                SA.isPopularHost(domain)) {
+              return " No complaint prepared against " +
+                "it \u2014 see Blocked lanes.";
+            }
+            if ((SA.dressingForUrls &&
+                 SA.dressingForUrls(
+                   ["https://" + domain + "/"])) ||
+                (SA.isBenignRedirectDomain &&
+                 SA.isBenignRedirectDomain(domain))) {
+              return " No complaint prepared for it.";
+            }
+          } catch (e) {}
+          return "";
+        }
+        function reportWalk(text, summaryOnly) {
+          summaryState.markArmed = true;
+          if (statusEl) {
+            statusEl.textContent = summaryOnly ? "" : text;
+          }
+          summaryState.walked.push(text);
+          refreshSummary();
+        }
+        Promise.all([saBg({ kind: "walk", url: url }, 45000)])
+          .then(function (resps) {
           if (sfCurrentMsgKey !== msgKey) return;
           var chains = [];
+          var walkResp = (resps || [])[0] || null;
           (resps || []).forEach(function (r) {
             if (r && Array.isArray(r.chain) &&
                 r.chain.length > 1) {
@@ -6765,7 +7403,74 @@
           var found = SA.collectRedirectDomains
             ? SA.collectRedirectDomains(a, chains) : [];
           if (!found.length) {
-            walkRunning = false;
+            walkRunning[url] = false;
+            if (btn) btn.disabled = false;
+            if (labelEl) {
+              labelEl.textContent = perLinkBtnText(url, true);
+            }
+            var dom = walkDomainOf(url);
+            // v1.0.99 respin (Michael's httpbin test,
+            // Dec 25 2026): the walk DID reach
+            // example.com, but that domain already had
+            // a payload row (nested extraction), so
+            // collectRedirectDomains found nothing new
+            // and this mapping fell through to "stays
+            // on httpbin.org" — false. The outcome now
+            // reads the chain's actual landing domain:
+            // "stays on" only for a completed walk
+            // observed landing on the same domain, and
+            // an errored/truncated/inconclusive walk
+            // never claims no redirect.
+            var wChain = (walkResp &&
+              Array.isArray(walkResp.chain))
+              ? walkResp.chain : [];
+            var finalDom = wChain.length
+              ? walkDomainOf(wChain[wChain.length - 1])
+              : null;
+            var landedElsewhere = !!(finalDom &&
+              finalDom !== dom && wChain.length > 1);
+            if (walkResp && walkResp.error) {
+              reportWalk(landedElsewhere
+                ? "This link redirects to " + finalDom +
+                  ", but the check couldn't complete " +
+                  "past there. Nothing changed."
+                : "The check couldn't complete " +
+                  "\u2014 " + dom + " didn't answer. " +
+                  "Nothing changed.");
+            } else if (walkResp && walkResp.status >= 400) {
+              // v1.0.99 respin (jargon sweep, Michael's
+            // Dec 25 21:50 MST live test): no raw
+            // status code on the face — "(HTTP 403)"
+            // told a regular user nothing the plain
+            // words don't.
+            reportWalk(landedElsewhere
+                ? "This link redirects to " + finalDom +
+                  ", which refused the check. The lanes " +
+                  "above stand as they are."
+                : dom + " refused the check, so the " +
+                  "real destination couldn't be found. " +
+                  "The lanes above stand as they are.");
+            } else if (landedElsewhere) {
+              reportWalk(dom + " redirects to " +
+                finalDom + "." + stoodDownClause(finalDom),
+                true);
+            } else if (walkResp && !walkResp.truncated &&
+                walkResp.status > 0 &&
+                walkResp.status < 400 &&
+                wChain.length > 1 && finalDom === dom) {
+              reportWalk("This link stays on " + dom +
+                " \u2014 no redirect to another site.");
+            } else if (walkResp && !walkResp.truncated &&
+                walkResp.status > 0 &&
+                walkResp.status < 400 &&
+                wChain.length === 1) {
+              reportWalk("This link goes straight to " +
+                dom + " \u2014 no redirect to follow.");
+            } else {
+              reportWalk("The check couldn't complete " +
+                "\u2014 where this link lands couldn't " +
+                "be observed. Nothing changed.");
+            }
             regroupLanes();
             return null;
           }
@@ -6779,40 +7484,174 @@
                 // A real row slots into the payload
                 // sequence at its redirector's place
                 // (the flatten).
+                // v1.0.99 panel-clarity-2: what the walk
+                // creates is marked New (heading tag,
+                // repeated on split legs) so the delta
+                // is visible at a glance.
+                pd.__saNew = true;
                 var rowEl = payloadRowEl(pd);
                 if (rowEl) placeRowEl(pd, rowEl);
               });
-              walkRunning = false;
+              walkRunning[url] = false;
+              if (btn) btn.disabled = false;
+              if (labelEl) {
+                labelEl.textContent = perLinkBtnText(url, true);
+              }
+              // Panel-diet: success benefit sentence
+              // deleted from the face; summary keeps
+              // the short factual line. An errored
+              // walk still reports on the face.
+              var srcDom = walkDomainOf(url);
+              if (walkResp && walkResp.error) {
+                reportWalk("This link redirects to " +
+                  found[0].domain + ", but the check " +
+                  "couldn't complete past there.");
+              } else {
+                reportWalk(srcDom + " redirects to " +
+                  found[0].domain + "." +
+                  stoodDownClause(found[0].domain), true);
+              }
               regroupLanes();
+              // Bring the new destination section into
+              // view — it can land far from the walk
+              // button after color sorting.
+              try {
+                var newHead = stack.querySelector(
+                  ".sf-domain-heading .sf-new-tag");
+                if (newHead && newHead.parentNode &&
+                    newHead.parentNode.scrollIntoView) {
+                  newHead.parentNode.scrollIntoView(
+                    { block: "nearest" });
+                }
+              } catch (e) {}
             });
         }).catch(function () {
-          walkRunning = false;
+          walkRunning[url] = false;
+          if (btn) btn.disabled = false;
+          if (labelEl) {
+            labelEl.textContent = perLinkBtnText(url, false);
+          }
+          reportWalk("The check couldn't complete " +
+            "\u2014 nothing changed.");
           regroupLanes();
         });
       }
-      secEl.appendChild(w);
-      // v1.0.98 sort ruling: the rows are built — split
-      // their legs into the stack and regroup so the
-      // greens stand at the top (see saSplitPayloadLegs).
-      regroupLanes();
-      // v1.0.98 (Michael's ruling, Dec 21 2026): the
-      // auto-walk. With the network-lookups opt-in on,
-      // the walk fires as this section renders — no
-      // click needed. With lookups off nothing fires
-      // — and since the tidy ruling there is no manual
-      // walk either, so lookups off means no walk at
-      // all. Once per message:
-      // the marker is this render's key (or, for a
-      // keyless message, its analysis), so a re-render
-      // of the same message (the pref toggles reload
-      // it through tbLoadMessage) does not walk again;
-      // a new message walks afresh.
-      var autoMark = msgKey || a;
-      if (sfNetLookupsAllowed &&
-          sfAutoWalkMark !== autoMark) {
-        sfAutoWalkMark = autoMark;
-        runWalk();
+      // Per-link walk controls, on the face. Rendered
+      // only with the lookups opt-in on; rendering
+      // fetches nothing.
+      function perLinkBtnText(url, done) {
+        var host = SA.hostOfUrl ? SA.hostOfUrl(url) : url;
+        var dom = (SA.registrableDomain &&
+          SA.registrableDomain(host)) || host || url;
+        return (done ? "Follow this link again \u2014 "
+                     : "Follow this link's redirects \u2014 ") + dom;
       }
+      if (sfNetLookupsAllowed) {
+        // Candidate links are the actionable payload
+        // rows' own links — dressing, furniture,
+        // benign, covered and bystander rows are not
+        // listed (their domains stay off the panel
+        // face, as before).
+        var walkUrls = [];
+        rows.forEach(function (pd) {
+          if (!pd || pd.coveredBySender || pd.furnitureOnly ||
+              pd.benign || pd.bystander || pd.redirectsTo) return;
+          var pdUrls = (pd.urls && pd.urls.length)
+            ? pd.urls : (pd.url ? [pd.url] : []);
+          if (SA.dressingForUrls && SA.dressingForUrls(pdUrls)) {
+            return;
+          }
+          pdUrls.forEach(function (u) {
+            u = String(u || "")
+              .replace(/&amp;/gi, "&")
+              .replace(/&#0*38;/g, "&")
+              .replace(/&#x0*26;/gi, "&");
+            if (/^https?:\/\//i.test(u) &&
+                walkUrls.indexOf(u) === -1) walkUrls.push(u);
+          });
+        });
+        // v1.0.99 respin (Michael's tinyurl test, Dec 25
+        // 2026): the same domain rendered two walk
+        // buttons — the specific short link and a bare
+        // http://tinyurl.com root. When a domain has a
+        // specific-path URL in the list, drop its
+        // bare-root URLs (path empty or "/"). Distinct
+        // specific paths on one domain each keep their
+        // button; a bare root alone still lists.
+        (function () {
+          function walkDomain(u) {
+            var host = SA.hostOfUrl ? SA.hostOfUrl(u) : u;
+            return ((SA.registrableDomain &&
+              SA.registrableDomain(host)) || host || "")
+              .toLowerCase();
+          }
+          function isBareRoot(u) {
+            var m = /^https?:\/\/[^/?#]+(\/[^?#]*)?(\?[^#]*)?/i
+              .exec(u);
+            if (!m) return false;
+            var path = m[1] || "";
+            return (path === "" || path === "/") && !m[2];
+          }
+          var specificDomains = {};
+          walkUrls.forEach(function (u) {
+            if (!isBareRoot(u)) {
+              specificDomains[walkDomain(u)] = true;
+            }
+          });
+          // v1.0.99 respin (httpbin test): a URL nested
+          // inside another listed URL's query (or a
+          // bare root whose domain is that nested
+          // cargo) is not a link of its own — no walk
+          // button for it.
+          walkUrls = walkUrls.filter(function (u) {
+            return !walkUrls.some(function (v) {
+              if (v === u) return false;
+              var cut = v.search(/[?#]/);
+              if (cut === -1) return false;
+              var tail = v.slice(cut);
+              if (tail.indexOf(u) !== -1) return true;
+              return isBareRoot(u) &&
+                tail.indexOf("://" + walkDomain(u)) !== -1;
+            });
+          });
+          walkUrls = walkUrls.filter(function (u) {
+            return !(isBareRoot(u) &&
+              specificDomains[walkDomain(u)]);
+          }).slice(0, 10);
+        })();
+        if (walkUrls.length) {
+          var walkBox = h("div",
+            { "class": "sf-link-walk", "id": "sf-link-walk" });
+          // Panel-diet (Michael, Dec 25 2026 22:41
+          // MST): the one-time warning line and the
+          // grayed link text over each button are
+          // DELETED from the face. The button is the
+          // permission act — nothing is followed
+          // until its own button is clicked — and the
+          // one-time/2FA substance lives in the
+          // collapsed Button colors guide at the top,
+          // readable there. The walk still follows
+          // the full URL (data-walk-url).
+          walkUrls.forEach(function (u) {
+            var wLabel = h("span", { "class": "sf-btn-label" },
+              perLinkBtnText(u, false));
+            var wBtn = h("button", {
+              "class": "sf-btn-walk sf-walk-btn",
+              "type": "button", "data-walk-url": u }, wLabel);
+            var wStatus = h("p",
+              { "class": "sf-note sf-walk-status" }, "");
+            wBtn.addEventListener("click", function () {
+              runWalk(u, wBtn, wLabel, wStatus);
+            });
+            walkBox.appendChild(
+              h("div", { "class": "sf-actions" }, wBtn));
+            walkBox.appendChild(wStatus);
+          });
+          w.appendChild(walkBox);
+        }
+      }
+      secEl.appendChild(w);
+      regroupLanes();
     }
     // v1.0.72: lane gating — the live-website checks and
     // real-host discovery that decide which lanes this panel
@@ -7090,6 +7929,19 @@
           }
           function finishLink(li) {
             if (!li) return;
+            // Dressing primary link (wa.me & kin): no
+            // link-host record, no complaint — the
+            // payload row folds with the reason.
+            try {
+              if (SA.dressingForUrls &&
+                  SA.dressingForUrls(
+                    [SA.primaryLink(a) || ""])) return;
+              if (SA.isPopularHost && SA.hostOfUrl &&
+                  SA.isPopularHost(
+                    SA.hostOfUrl(SA.primaryLink(a) || ""))) {
+                return;
+              }
+            } catch (e) {}
             if (a.ip && li.ip === a.ip && li.abuse && a.abuse &&
                 String(li.abuse).toLowerCase() ===
                   String(a.abuse).toLowerCase()) {
@@ -7128,6 +7980,18 @@
                   // very message). The fresh verdict
                   // still speaks first when it answers.
                   var decideCf = function (v) {
+                    try {
+                      if (SA.dressingForUrls &&
+                          SA.dressingForUrls(
+                            [SA.primaryLink(a) || ""])) {
+                        return gate;
+                      }
+                      if (SA.isPopularHost && SA.hostOfUrl &&
+                          SA.isPopularHost(SA.hostOfUrl(
+                            SA.primaryLink(a) || ""))) {
+                        return gate;
+                      }
+                    } catch (e) {}
                     var via = SA.cloudflareViaFor
                       ? SA.cloudflareViaFor(info, v)
                       : (v && v.fronted
@@ -7312,27 +8176,20 @@
     // remove it on the paths they own; this is the belt
     // and braces for any path they miss).
     traceChain.then(finishTraceRow, finishTraceRow);
-    // v1.0.38: color-code legend, right above the report buttons
-    // and OUTSIDE the collapsed details block, so a first-time
-    // user learns what green/blue mean before they have to pick.
-    // v1.0.48: the legend is built from the show* flags set above,
-    // listing ONLY the colors this render actually uses (the
-    // report row below always renders, so green and blue are
-    // guaranteed by it: FTC is blue,
-    // Safe Browsing and Forward are green).
-    // v1.0.64: "the report row" is the accordion stack now —
-    // the legend is inserted directly above it, and green and
-    // blue are guaranteed by the FTC / Safe Browsing /
-    // Forward section toggles, which always render.
+    // v1.0.38: color-code legend. v1.0.48: built from
+    // the show* flags, listing ONLY the colors this
+    // render actually uses (green and blue are
+    // guaranteed by the FTC / Safe Browsing / Forward
+    // section toggles, which always render).
+    // v1.0.99 respin (Michael's Dec 25 2026 22:59 MST
+    // live test): no "Button colors \u2014 click for
+    // details" disclosure at the top any more — the
+    // guide is a headed sub-block inside the bottom
+    // summary fold, the panel's one click-for-details.
+    // Built here, where the color flags settle, and
+    // handed to refreshSummary via summaryLegendEl.
     showGreen = true;
     showBlue = true;
-    // RC07/RC11/RC12: the legend states the color
-    // grammar, collapsible behind a "Button colors \u2014
-    // click for details" disclosure. It starts COLLAPSED
-    // when no preference is stored; a stored
-    // saLegendCollapsed value wins either way.
-    var showSlate = (typeof window !== "undefined" &&
-      !!window.SpamDemand);
     var legendBody = h("p", { "class": "sf-legend" }, "");
     var legendEntries = [];
     if (showGreen) legendEntries.push(["sf-dot-green",
@@ -7349,42 +8206,25 @@
       legendBody.appendChild(document.createTextNode(
         e[1] + (i < legendEntries.length - 1 ? " " : "")));
     });
-    var legendCaret = h("span", { "class": "sf-acc-caret" }, "\u25B8");
-    var legendToggle = h("button", {
-      "class": "sf-legend-toggle", "type": "button",
-      "id": "sf-legend-toggle", "aria-expanded": "false"
-    }, legendCaret, "Button colors \u2014 click for details");
-    var legend = h("div", { "class": "sf-legend-wrap",
-      "id": "sf-legend-wrap" }, legendToggle, legendBody);
-    function setLegendCollapsed(collapsed) {
-      legendBody.style.display = collapsed ? "none" : "";
-      legendCaret.textContent = collapsed ? "\u25B8" : "\u25BE";
-      legendToggle.setAttribute("aria-expanded",
-        collapsed ? "false" : "true");
-    }
-    setLegendCollapsed(true);
-    legendToggle.addEventListener("click", function () {
-      var collapsed = legendBody.style.display !== "none";
-      setLegendCollapsed(collapsed);
-      var store = saStorageLocal();
-      if (store) {
-        try { store.set({ saLegendCollapsed: collapsed }); }
-        catch (e) {}
-      }
-    });
-    var legendStore = saStorageLocal();
-    if (legendStore) {
-      try {
-        legendStore.get("saLegendCollapsed", function (res) {
-          if (sfCurrentMsgKey !== msgKey) return;
-          if (res && typeof res.saLegendCollapsed ===
-              "boolean") {
-            setLegendCollapsed(res.saLegendCollapsed);
-          }
-        });
-      } catch (e) {}
-    }
-    body.insertBefore(legend, stack);
+    // Panel-diet: the one-time/2FA substance that
+    // stood over the walk buttons lives here, in
+    // this guide — the per-link button is the
+    // permission act, and the reviewer concern stays
+    // readable without face clutter. Respin: the
+    // guide now sits in the summary fold's Button
+    // colors sub-block; the substance moved with it.
+    legendBody.appendChild(document.createTextNode(
+      " Link checks: no link is followed until you " +
+      "click its own button. A one-time download or " +
+      "sign-in (2FA) link may be used up by " +
+      "following it \u2014 only follow links you " +
+      "mean to visit."));
+    summaryLegendEl = h("div",
+      { "class": "sf-summary-sub", "id": "sf-legend-wrap" },
+      h("p", { "class": "sf-summary-subhead" },
+        "Button colors"),
+      legendBody);
+    refreshSummary();
     // A status line under the report buttons confirming, in plain
     // user language, whether the case data was saved for the
     // report form before the form page opens. (v1.0.31–34 this was
@@ -7682,20 +8522,28 @@
     // note cannot live there — it would be eaten by the re-arm.
     var fwdStatus = mkStashStatus("sf-fwd-status");
     stack.appendChild(fwdStatus.el);
-    // The Google-report lane has no Outlook equivalent; it keeps
-    // its own section, fifth in the stack, and exists only in
-    // the big-provider case that builds the button.
+    // The Google-report lane has no Outlook equivalent and
+    // exists only in the big-provider case that builds the
+    // button. v1.0.99 panel-clarity-2 (Michael's live test,
+    // Dec 25 2026): "Why do we have a black message above it
+    // saying report phishing to Google? It's already on the
+    // button." The section heading repeated its lone button
+    // verbatim, so the heading is gone — the button stands
+    // alone as a green stack row (the FTC/Safe Browsing/
+    // Forward shape), badge riding the button itself.
+    // Audit the same evening: every other section heading
+    // adds information its buttons don't carry (which desk,
+    // which form, what the lane is for); this was the only
+    // verbatim heading/button pair.
     if (reportPhishBtn) {
-      var googleSec = acc.section("sf-sec-google", "sf-btn-green",
-        "Report phishing to Google");
-      badgeTargets.google = { el: googleSec.toggle };
-      googleSec.panel.appendChild(
-        h("div", { "class": "sf-actions" }, reportPhishBtn));
+      reportPhishBtn.className += " sf-acc-toggle";
+      badgeTargets.google = { els: [reportPhishBtn] };
+      stack.appendChild(reportPhishBtn);
       // v1.0.66: launched-status line for the Google lane,
-      // inside its section under the button.
+      // under the button.
       googleStatusEl = h("p", { "class": "sf-fine sf-status",
         "id": "sf-google-status" }, "");
-      googleSec.panel.appendChild(googleStatusEl);
+      stack.appendChild(googleStatusEl);
     }
     // v1.0.66: preset every lane's launched indicator from the
     // stored history for THIS message. Async and best-effort:
@@ -8174,13 +9022,14 @@
       }
     }
     // Public 1.0.72 release (internal build .73): every
-    // synchronous lane is in the stack now — materialize
-    // the Blocked lanes group from whatever the mail lane
-    // collected (see addBlockedNote) and flip it live, so
-    // the async gate notes from renderDomainTraceSections
-    // render into it the moment they arrive.
+    // synchronous lane is in the stack now — flip the
+    // Blocked lanes collection live (see addBlockedNote)
+    // and rebuild the summary so its sub-block holds
+    // whatever the mail lane collected; async gate notes
+    // from renderDomainTraceSections refresh it the
+    // moment they arrive.
     blockedGroupLive = true;
-    renderBlockedGroup();
+    refreshSummary();
     regroupLanes();
   }
 
